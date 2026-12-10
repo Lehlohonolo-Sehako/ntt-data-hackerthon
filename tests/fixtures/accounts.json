@@ -1,0 +1,28 @@
+{
+  "data": {
+    "accounts": [
+      {
+        "accountId": "FAKE-ACC-0001",
+        "accountNumber": "00000000001",
+        "accountName": "Mr J Demo",
+        "referenceName": "Mr J Demo",
+        "productName": "Private Bank Account",
+        "kycCompliant": true,
+        "profileId": "FAKE-PROFILE-1",
+        "profileName": "Demo Profile"
+      },
+      {
+        "accountId": "FAKE-ACC-0002",
+        "accountNumber": "00000000002",
+        "accountName": "Mrs A Demo",
+        "referenceName": "",
+        "productName": "Private Bank Account",
+        "kycCompliant": true,
+        "profileId": "FAKE-PROFILE-1",
+        "profileName": "Demo Profile"
+      }
+    ]
+  },
+  "links": {"self": "https://example.invalid/za/pb/v1/accounts"},
+  "meta": {"totalPages": 1}
+}

@@ -1,0 +1,13 @@
+{
+  "data": {
+    "accountId": "FAKE-ACC-0001",
+    "currentBalance": 33607.16,
+    "availableBalance": 33607.16,
+    "budgetBalance": 0,
+    "straightBalance": 0,
+    "cashBalance": 33607.16,
+    "currency": "ZAR"
+  },
+  "links": {"self": "https://example.invalid/balance"},
+  "meta": {"totalPages": 1}
+}

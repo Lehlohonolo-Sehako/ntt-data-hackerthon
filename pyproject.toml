@@ -1,0 +1,10 @@
+[project]
+name = "investec-voice-mvp"
+version = "0.1.0"
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+markers = ["live: calls the real Investec sandbox (set INVESTEC_LIVE=1)"]
+addopts = "-m 'not live'"

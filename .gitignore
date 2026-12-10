@@ -1,0 +1,9 @@
+.env
+.envrc
+.DS_Store
+.venv/
+build/
+*.zip
+cassettes/
+__pycache__/
+.pytest_cache/

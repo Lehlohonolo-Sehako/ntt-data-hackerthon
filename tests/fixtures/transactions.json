@@ -1,0 +1,56 @@
+{
+  "data": {
+    "transactions": [
+      {
+        "accountId": "FAKE-ACC-0001",
+        "type": "CREDIT",
+        "transactionType": "Deposits",
+        "status": "POSTED",
+        "description": "SALARY   DEMO CORP",
+        "cardNumber": "",
+        "postedOrder": 1,
+        "postingDate": "2026-12-05",
+        "valueDate": "2026-12-05",
+        "actionDate": "2026-12-05",
+        "transactionDate": "2026-12-05",
+        "amount": 25000.0,
+        "runningBalance": 33844.45,
+        "uuid": "fake-uuid-1"
+      },
+      {
+        "accountId": "FAKE-ACC-0001",
+        "type": "DEBIT",
+        "transactionType": "CardPurchases",
+        "status": "POSTED",
+        "description": "  SASOL    KURUMAN  ",
+        "cardNumber": "400000xxxxxx0000",
+        "postedOrder": 2,
+        "postingDate": "2026-12-08",
+        "valueDate": "2026-12-08",
+        "actionDate": "2026-12-08",
+        "transactionDate": "2026-12-08",
+        "amount": 237.29,
+        "runningBalance": 33607.16,
+        "uuid": "fake-uuid-2"
+      },
+      {
+        "accountId": "FAKE-ACC-0001",
+        "type": "DEBIT",
+        "transactionType": "CardPurchases",
+        "status": "POSTED",
+        "description": "IGNORED ZERO ORDER",
+        "cardNumber": "",
+        "postedOrder": 0,
+        "postingDate": "2026-12-09",
+        "valueDate": "2026-12-09",
+        "actionDate": "2026-12-09",
+        "transactionDate": "2026-12-09",
+        "amount": 99.99,
+        "runningBalance": 33507.17,
+        "uuid": "fake-uuid-3"
+      }
+    ]
+  },
+  "links": {"self": "https://example.invalid/transactions"},
+  "meta": {"totalPages": 1}
+}

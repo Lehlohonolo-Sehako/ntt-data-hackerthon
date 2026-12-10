@@ -1,0 +1,7 @@
+pytest
+pytest-asyncio
+fastmcp
+python-dotenv
+boto3
+moto[secretsmanager]
+cfn-lint
