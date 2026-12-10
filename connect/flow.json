@@ -1,0 +1,159 @@
+{
+  "Version": "2019-10-30",
+  "StartAction": "log",
+  "Actions": [
+    {
+      "Identifier": "log",
+      "Type": "UpdateFlowLoggingBehavior",
+      "Parameters": {
+        "FlowLoggingBehavior": "Enabled"
+      },
+      "Transitions": {
+        "NextAction": "voice"
+      }
+    },
+    {
+      "Identifier": "voice",
+      "Type": "UpdateContactTextToSpeechVoice",
+      "Parameters": {
+        "TextToSpeechVoice": "Joanna",
+        "TextToSpeechEngine": "Neural",
+        "TextToSpeechStyle": "None"
+      },
+      "Transitions": {
+        "NextAction": "agent"
+      }
+    },
+    {
+      "Identifier": "agent",
+      "Type": "ConnectParticipantWithLexBot",
+      "Parameters": {
+        "Text": "Welcome to Investec Private Banking. This is a demo line using sandbox data. How can I help you today?",
+        "LexV2Bot": {
+          "AliasArn": "arn:aws:lex:eu-west-2:794038250758:bot-alias/50TRQYRZSJ/L8S9VW8TSZ"
+        }
+      },
+      "Transitions": {
+        "NextAction": "route",
+        "Errors": [
+          {
+            "NextAction": "route",
+            "ErrorType": "NoMatchingCondition"
+          },
+          {
+            "NextAction": "goodbye",
+            "ErrorType": "NoMatchingError"
+          }
+        ]
+      }
+    },
+    {
+      "Identifier": "route",
+      "Type": "Compare",
+      "Parameters": {
+        "ComparisonValue": "$.Lex.SessionAttributes.Tool"
+      },
+      "Transitions": {
+        "NextAction": "goodbye",
+        "Conditions": [
+          {
+            "NextAction": "goodbye",
+            "Condition": {
+              "Operator": "Equals",
+              "Operands": [
+                "Complete"
+              ]
+            }
+          },
+          {
+            "NextAction": "escalate_msg",
+            "Condition": {
+              "Operator": "Equals",
+              "Operands": [
+                "Escalate"
+              ]
+            }
+          }
+        ],
+        "Errors": [
+          {
+            "NextAction": "goodbye",
+            "ErrorType": "NoMatchingCondition"
+          }
+        ]
+      }
+    },
+    {
+      "Identifier": "escalate_msg",
+      "Type": "MessageParticipant",
+      "Parameters": {
+        "Text": "I'm transferring you to a banker now."
+      },
+      "Transitions": {
+        "NextAction": "set_queue",
+        "Errors": [
+          {
+            "NextAction": "goodbye",
+            "ErrorType": "NoMatchingError"
+          }
+        ]
+      }
+    },
+    {
+      "Identifier": "set_queue",
+      "Type": "UpdateContactTargetQueue",
+      "Parameters": {
+        "QueueId": "arn:aws:connect:eu-west-2:794038250758:instance/64bf514f-5230-4d1a-b394-013d1b81c407/queue/e04c17db-a045-4983-babb-2dc378a757db"
+      },
+      "Transitions": {
+        "NextAction": "transfer",
+        "Errors": [
+          {
+            "NextAction": "goodbye",
+            "ErrorType": "NoMatchingError"
+          }
+        ]
+      }
+    },
+    {
+      "Identifier": "transfer",
+      "Type": "TransferContactToQueue",
+      "Parameters": {},
+      "Transitions": {
+        "NextAction": "goodbye",
+        "Errors": [
+          {
+            "NextAction": "goodbye",
+            "ErrorType": "QueueAtCapacity"
+          },
+          {
+            "NextAction": "goodbye",
+            "ErrorType": "NoMatchingError"
+          }
+        ]
+      }
+    },
+    {
+      "Identifier": "goodbye",
+      "Type": "MessageParticipant",
+      "Parameters": {
+        "Text": "Thank you for calling Investec. Goodbye."
+      },
+      "Transitions": {
+        "NextAction": "end",
+        "Errors": [
+          {
+            "NextAction": "end",
+            "ErrorType": "NoMatchingError"
+          }
+        ]
+      }
+    },
+    {
+      "Identifier": "end",
+      "Type": "DisconnectParticipant",
+      "Parameters": {},
+      "Transitions": {}
+    }
+  ]
+}
