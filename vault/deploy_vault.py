@@ -147,7 +147,7 @@ def main():
 
     wallet_role = ensure_role(WALLET_FN + "-role", [
         {"Effect": "Allow", "Action": ["kms:Verify", "kms:GetPublicKey"], "Resource": key_arn},
-        {"Effect": "Allow", "Action": ["dynamodb:GetItem"], "Resource": table_arn}])
+        {"Effect": "Allow", "Action": ["dynamodb:GetItem", "dynamodb:PutItem"], "Resource": table_arn}])
     v = ROOT / "vault"
     base_env = {"KMS_KEY_ID": key_arn, "TABLE_NAME": TABLE, "WALLET_HOST": "pending"}
     ensure_function(WALLET_FN, wallet_role, "wallet.lambda_handler",

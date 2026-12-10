@@ -14,6 +14,8 @@ TABLE = os.environ.get("TABLE_NAME", "investec-vault-credentials")
 WALLET_HOST = os.environ.get("WALLET_HOST", "localhost")
 CODE_ALPHABET = "ACDEFGHJKMNPQRTUVWXY34679"  # no 0/O, 1/I/L, 2/Z, 5/S, 8/B: easy to say and hear
 CODE_TTL_SECONDS = 7 * 24 * 3600
+LINK_TTL_SECONDS = 30 * 24 * 3600
+LINK_PREFIX = "p_"  # presentation links share the table; codes are 6 alphanumerics
 
 _kms = None
 _ddb = None
@@ -88,3 +90,20 @@ def load_credential(code):
     if item and int(item.get("expires_at", 0)) < time.time():
         return None
     return item
+
+
+def save_presentation(token):
+    """Store a presentation token under a short unguessable id; return the id."""
+    link_id = secrets.token_urlsafe(8)  # ~64 bits
+    table().put_item(Item={"code": LINK_PREFIX + link_id, "token": token,
+                           "expires_at": int(time.time()) + LINK_TTL_SECONDS})
+    return link_id
+
+
+def load_presentation(link_id):
+    if not link_id or len(link_id) > 32:
+        return None
+    item = table().get_item(Key={"code": LINK_PREFIX + link_id}).get("Item")
+    if not item or int(item.get("expires_at", 0)) < time.time():
+        return None
+    return item["token"]

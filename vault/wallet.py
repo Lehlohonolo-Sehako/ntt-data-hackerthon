@@ -5,7 +5,9 @@ GET  /verify                   verifier page (paste a token, or open /verify#<to
 GET  /.well-known/did.json     did:web document for the issuer
 GET  /.well-known/jwks.json    issuer public key (JWKS)
 GET  /api/credential?code=X    credential summary + claim list for the wallet
-POST /api/present              {"code", "disclose": [claim names]} -> {"token"}
+POST /api/present              {"code", "disclose": [claim names]} -> {"token", "link"}
+GET  /v/<id>                   verifier page for a stored presentation (short link for QR)
+GET  /api/presentation/<id>    -> {"token"}
 POST /api/verify               {"token"} -> verification result
 """
 
@@ -89,13 +91,20 @@ def lambda_handler(event, context):
         if not item:
             return _resp(404, {"error": "No credential found for that code."})
         names = body.get("disclose") or [c["name"] for c in json.loads(item["claims"])]
-        return _resp(200, {"token": sdjwt.present(item["sd_jwt"], names)})
+        token = sdjwt.present(item["sd_jwt"], names)
+        link = f"https://{common.WALLET_HOST}/v/{common.save_presentation(token)}"
+        return _resp(200, {"token": token, "link": link})
+    if path.startswith("/api/presentation/") and method == "GET":
+        token = common.load_presentation(path.rsplit("/", 1)[-1])
+        if not token:
+            return _resp(404, {"error": "This link has expired or doesn't exist."})
+        return _resp(200, {"token": token})
     if path == "/api/verify" and method == "POST":
         token = _body(event).get("token", "")
         if not token:
             return _resp(400, {"error": "token is required"})
         return _resp(200, verify_token(token))
-    if path == "/verify":
+    if path == "/verify" or path.startswith("/v/"):
         return _resp(200, VERIFY_HTML, "text/html; charset=utf-8")
     if path in ("/", "/index.html"):
         return _resp(200, WALLET_HTML, "text/html; charset=utf-8")
@@ -151,9 +160,9 @@ WALLET_HTML = """<!doctype html><html lang="en"><head><meta charset="utf-8">
   </div>
   <div class="card" id="shareCard" hidden>
     <b>Share with a verifier</b>
-    <p class="meta">Scan the QR code or send the link. It opens the verifier page with this presentation.</p>
+    <p class="meta">Scan the QR code or send the link (valid 30 days). It opens the verifier with only the claims you chose.</p>
     <div id="qr"></div>
-    <p><a id="verifyLink" target="_blank">Open in verifier</a></p>
+    <p><a id="verifyLink" target="_blank"></a></p>
     <code class="tok" id="tok"></code>
     <button class="ghost" onclick="navigator.clipboard.writeText(document.getElementById('tok').textContent)">Copy token</button>
   </div>
@@ -179,12 +188,12 @@ async function share(){
   if(!names.length){alert("Select at least one claim");return;}
   const r=await fetch("/api/present",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({code:CODE,disclose:names})});
   const j=await r.json();
-  const url=location.origin+"/verify#"+j.token;
+  const url=j.link||(location.origin+"/verify#"+j.token);
   document.getElementById("shareCard").hidden=false;
   document.getElementById("tok").textContent=j.token;
-  document.getElementById("verifyLink").href=url;
+  const a=document.getElementById("verifyLink");a.href=url;a.textContent=url;
   const q=document.getElementById("qr");q.innerHTML="";
-  try{new QRCode(q,{text:url,width:220,height:220,correctLevel:QRCode.CorrectLevel.L});}catch(e){q.textContent="(QR unavailable, use the link)";}
+  try{new QRCode(q,{text:url,width:200,height:200,correctLevel:QRCode.CorrectLevel.M});}catch(e){q.textContent="(QR unavailable, use the link)";}
 }
 document.getElementById("code").addEventListener("keydown",e=>{if(e.key==="Enter")openCred();});
 </script></body></html>"""
@@ -215,5 +224,9 @@ async function verify(){
    +(j.disclosed_claims||[]).map(c=>`<div class="claim"><span>${c.met?"✓":"✗"}</span><b>${label(c)}</b></div>`).join("")
    +((j.disclosed_claims||[]).length?"":`<p class="meta">No claims disclosed.</p>`);
 }
-if(location.hash.length>1){document.getElementById("tok").value=decodeURIComponent(location.hash.slice(1));verify();}
+if(location.pathname.startsWith("/v/")){
+  fetch("/api/presentation/"+location.pathname.split("/").pop()).then(r=>r.json().then(j=>({ok:r.ok,j}))).then(({ok,j})=>{
+    if(!ok){const o=document.getElementById("out");o.hidden=false;o.innerHTML=`<span class="badge bad">NOT FOUND</span> <span class="meta">${j.error}</span>`;return;}
+    document.getElementById("tok").value=j.token;verify();});
+}else if(location.hash.length>1){document.getElementById("tok").value=decodeURIComponent(location.hash.slice(1));verify();}
 </script></body></html>"""

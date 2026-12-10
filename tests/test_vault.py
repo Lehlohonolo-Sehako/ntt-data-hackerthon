@@ -118,3 +118,43 @@ def test_codes_are_speakable():
     assert not set(code.replace("-", "")) & set("0O1IL2Z5S8B")
     assert common.normalise_code(" abc-def ") == "ABCDEF"
     assert hashlib  # keep import used
+
+
+def test_wallet_short_link_roundtrip(monkeypatch):
+    import boto3
+    from moto import mock_aws
+
+    with mock_aws():
+        monkeypatch.setenv("AWS_DEFAULT_REGION", "eu-west-2")
+        import common
+        import wallet
+        monkeypatch.setattr(common, "_ddb", None)
+        monkeypatch.setattr(common, "WALLET_HOST", "wallet.example")
+        boto3.client("dynamodb", region_name="eu-west-2").create_table(
+            TableName=common.TABLE, BillingMode="PAY_PER_REQUEST",
+            AttributeDefinitions=[{"AttributeName": "code", "AttributeType": "S"}],
+            KeySchema=[{"AttributeName": "code", "KeyType": "HASH"}])
+        common.save_credential({"code": "ACD-EFG", "sd_jwt": "jwt~d1~", "title": "t", "purpose": "",
+                                "claims": json.dumps([{"name": "x", "label": "X", "period_months": 1}]),
+                                "issued_at": 1, "valid_until": 2})
+        monkeypatch.setattr(wallet.sdjwt, "present", lambda tok, names: "jwt~d1~")
+
+        ev = {"requestContext": {"http": {"method": "POST"}}, "rawPath": "/api/present",
+              "body": json.dumps({"code": "acd-efg", "disclose": ["x"]})}
+        out = json.loads(wallet.lambda_handler(ev, None)["body"])
+        assert out["link"].startswith("https://wallet.example/v/")
+        assert len(out["link"]) < 50  # short enough for a sparse QR code
+
+        link_id = out["link"].rsplit("/", 1)[-1]
+        got = wallet.lambda_handler({"requestContext": {"http": {"method": "GET"}},
+                                     "rawPath": f"/api/presentation/{link_id}"}, None)
+        assert json.loads(got["body"]) == {"token": "jwt~d1~"}
+        page = wallet.lambda_handler({"requestContext": {"http": {"method": "GET"}},
+                                      "rawPath": f"/v/{link_id}"}, None)
+        assert page["headers"]["Content-Type"].startswith("text/html")
+        missing = wallet.lambda_handler({"requestContext": {"http": {"method": "GET"}},
+                                         "rawPath": "/api/presentation/nope"}, None)
+        assert missing["statusCode"] == 404
+        # a link id can't be used as a wallet code and vice versa
+        assert common.load_credential("p_" + link_id) is None
+        assert common.load_presentation("ACDEFG") is None

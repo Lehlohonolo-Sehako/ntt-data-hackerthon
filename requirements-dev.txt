@@ -3,6 +3,6 @@ pytest-asyncio
 fastmcp
 python-dotenv
 boto3
-moto[secretsmanager]
+moto[secretsmanager,dynamodb]
 cfn-lint
 cryptography
