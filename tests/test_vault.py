@@ -158,3 +158,20 @@ def test_wallet_short_link_roundtrip(monkeypatch):
         # a link id can't be used as a wallet code and vice versa
         assert common.load_credential("p_" + link_id) is None
         assert common.load_presentation("ACDEFG") is None
+
+
+def test_landing_and_wallet_routes():
+    import wallet
+
+    def get(path):
+        r = wallet.lambda_handler({"requestContext": {"http": {"method": "GET"}, "domainName": "w.example"},
+                                   "rawPath": path}, None)
+        return r["statusCode"], r["headers"]["Content-Type"], r["body"]
+
+    status, ctype, body = get("/")
+    assert status == 200 and ctype.startswith("text/html")
+    assert "Prove you can afford it" in body and 'href="/wallet"' in body
+    assert "tel:+14406911030" in body
+    assert "isn't affiliated with or endorsed by Investec" in body
+    status, _, body = get("/wallet")
+    assert status == 200 and "Holder PIN" in body and 'href="/"' in body

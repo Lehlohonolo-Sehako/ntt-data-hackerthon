@@ -1,6 +1,7 @@
 """Tshepo demo wallet + verifier, served from a Lambda function URL.
 
-GET  /                         wallet page (enter the code read out on the call)
+GET  /                         landing page (what Tshepo is and how to try it)
+GET  /wallet                   wallet page (calls with PIN, or enter the code read out on the call)
 GET  /verify                   verifier page (paste a token, or open /verify#<token>)
 GET  /.well-known/did.json     did:web document for the issuer
 GET  /.well-known/jwks.json    issuer public key (JWKS)
@@ -21,6 +22,7 @@ import time
 
 import calls
 import common
+import landing
 import sdjwt
 
 
@@ -149,8 +151,10 @@ def lambda_handler(event, context):
         return _resp(200, call)
     if path == "/verify" or path.startswith("/v/"):
         return _resp(200, VERIFY_HTML, "text/html; charset=utf-8")
-    if path in ("/", "/index.html"):
+    if path in ("/wallet", "/wallet/"):
         return _resp(200, WALLET_HTML, "text/html; charset=utf-8")
+    if path in ("/", "/index.html"):
+        return _resp(200, landing.LANDING_HTML, "text/html; charset=utf-8")
     return _resp(404, {"error": "not found"})
 
 
@@ -202,7 +206,7 @@ a.back{display:inline-block;margin-bottom:6px;cursor:pointer}
 WALLET_HTML = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Tshepo wallet</title>""" + _STYLE + _EXTRA_STYLE + """
 <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script></head><body><main>
-<header><b>Tshepo</b><span>wallet · bank-attested financial credentials</span></header>
+<header><a href="/" style="color:inherit;text-decoration:none"><b>Tshepo</b></a><span>wallet · bank-attested financial credentials</span></header>
 <div class="banner">Demo only: credentials here are computed from Investec <b>sandbox</b> (mock) data.</div>
 <div class="tabs"><button class="tab on" id="tabCalls" onclick="show('calls')">My calls</button>
 <button class="tab" id="tabCode" onclick="show('code')">Open with code</button></div>
@@ -355,7 +359,7 @@ show("calls");
 VERIFY_HTML = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Tshepo verifier</title>""" + _STYLE + """
 </head><body><main>
-<header><b>Tshepo</b><span>verifier</span></header>
+<header><a href="/" style="color:inherit;text-decoration:none"><b>Tshepo</b></a><span>verifier</span></header>
 <div class="card">
   <label for="tok">SD-JWT presentation</label>
   <textarea id="tok" rows="5" placeholder="eyJ...~...~"></textarea>

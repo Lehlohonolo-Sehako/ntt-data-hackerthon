@@ -100,7 +100,7 @@ def issue_financial_credential(account_alias="DEMO-1042", claims=None, purpose="
         "status": "ok",
         "wallet_code": code,
         "wallet_code_spoken": common.spoken(code),
-        "wallet_url": f"https://{common.WALLET_HOST}/",
+        "wallet_url": f"https://{common.WALLET_HOST}/wallet",
         "issued_claims": [c["label"] for c in met],
         "unmet_claims": unmet,
         "message": (f"Your credential is ready. It proves: {'; '.join(c['label'] for c in met)}. "

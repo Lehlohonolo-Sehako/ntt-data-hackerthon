@@ -32,6 +32,7 @@ LAMBDA_FILES = [
     GATEWAY_DIR / "lambda_function.py", GATEWAY_DIR / "voice_agent.py",
     VAULT_DIR / "issuer_tool.py", VAULT_DIR / "wallet.py", VAULT_DIR / "common.py",
     VAULT_DIR / "sdjwt.py", VAULT_DIR / "predicates.py", VAULT_DIR / "calls.py",
+    VAULT_DIR / "landing.py",
 ]
 IAM_GATEWAY_SUFFIX = "gw-iam"  # IAM-auth gateway name = <stack>-gw-iam
 DEFAULT_MODEL_ID = "amazon.nova-pro-v1:0"
