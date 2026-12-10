@@ -1,0 +1,47 @@
+[
+  {
+    "name": "issue_financial_credential",
+    "description": "Issue a bank-attested verifiable credential (SD-JWT) proving financial claims about the caller's demo Investec account, without revealing amounts. Returns a wallet code to read out to the caller. Claim types: BALANCE (available balance >= threshold rand), INFLOW (average monthly inflow >= threshold rand), SALARY (at least threshold months with a credit >= R20,000), NO_OVERDRAFT.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "account_alias": {
+          "type": "string",
+          "description": "Demo account alias. Use DEMO-1042."
+        },
+        "claims": {
+          "type": "array",
+          "description": "Claims to certify.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "description": "BALANCE, INFLOW, SALARY or NO_OVERDRAFT"
+              },
+              "threshold": {
+                "type": "number",
+                "description": "Threshold; omit for the default."
+              }
+            },
+            "required": [
+              "type"
+            ]
+          }
+        },
+        "purpose": {
+          "type": "string",
+          "description": "Optional purpose, e.g. rental application."
+        },
+        "call_id": {
+          "type": "string",
+          "description": "Set by the system: the Connect contact the credential was issued on. Do not ask the caller for it."
+        }
+      },
+      "required": [
+        "account_alias",
+        "claims"
+      ]
+    }
+  }
+]

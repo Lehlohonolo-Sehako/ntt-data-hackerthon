@@ -9,12 +9,17 @@ POST /api/present              {"code", "disclose": [claim names]} -> {"token", 
 GET  /v/<id>                   verifier page for a stored presentation (short link for QR)
 GET  /api/presentation/<id>    -> {"token"}
 POST /api/verify               {"token"} -> verification result
+POST /api/holder/login         {"pin"} -> {"session"}   (PIN-gated call history)
+GET  /api/calls                Authorization: Bearer <session> -> recent calls
+GET  /api/calls/<id>           Authorization: Bearer <session> -> transcript + credentials
 """
 
 import base64
 import json
+import os
 import time
 
+import calls
 import common
 import sdjwt
 
@@ -36,8 +41,19 @@ def _body(event):
         return {}
 
 
+def _call_ref(item):
+    call_id = item.get("call_id")
+    if not call_id:
+        return None
+    call = calls.get_call(call_id)
+    return {"id": call_id, "started_at": call["started_at"] if call else None,
+            "caller": call["caller"] if call else None, "channel": call["channel"] if call else None}
+
+
 def _summary(item):
     return {
+        "code": item["code"],
+        "call": _call_ref(item),
         "title": item.get("title"),
         "purpose": item.get("purpose"),
         "issuer": common.issuer_did(),
@@ -58,6 +74,8 @@ def verify_token(token):
         "subject": p.get("sub"),
         "demo": p.get("demo", False),
         "data_source": p.get("data_source"),
+        "issued_via": next((e.get("channel") for e in p.get("evidence", [])
+                            if e.get("type") == "VoiceCallIssuance"), None),
         "expires_at": p.get("exp"),
         "disclosed_claims": list(result["claims"].values()),
         "verified_at": int(time.time()),
@@ -65,6 +83,9 @@ def verify_token(token):
 
 
 def lambda_handler(event, context):
+    if not os.environ.get("WALLET_HOST"):
+        # Function URL host isn't known at deploy time without a circular dependency.
+        common.WALLET_HOST = event.get("requestContext", {}).get("domainName") or common.WALLET_HOST
     method = event.get("requestContext", {}).get("http", {}).get("method", "GET")
     path = event.get("rawPath", "/")
     qs = event.get("queryStringParameters") or {}
@@ -104,6 +125,28 @@ def lambda_handler(event, context):
         if not token:
             return _resp(400, {"error": "token is required"})
         return _resp(200, verify_token(token))
+    if path == "/api/holder/login" and method == "POST":
+        if not common.holder_secret():
+            return _resp(503, {"error": "Call history isn't configured on this wallet."})
+        if not common.check_pin(_body(event).get("pin")):
+            time.sleep(1)  # slow down guessing
+            return _resp(401, {"error": "Incorrect PIN."})
+        return _resp(200, {"session": common.new_session(calls.HOLDER), "holder": calls.HOLDER})
+    if path == "/api/calls" or path.startswith("/api/calls/"):
+        auth = (event.get("headers") or {}).get("authorization", "")
+        holder = common.session_holder(auth[7:] if auth.lower().startswith("bearer ") else "")
+        if not holder:
+            return _resp(401, {"error": "Sign in with your PIN."})
+        if path == "/api/calls":
+            return _resp(200, {"calls": calls.list_calls(holder)})
+        call = calls.get_call(path.rsplit("/", 1)[-1], holder)
+        if not call:
+            return _resp(404, {"error": "Call not found."})
+        for c in call["credentials"]:
+            item = common.load_credential(c["code"])
+            c["title"] = item.get("title") if item else None
+            c["available"] = bool(item)
+        return _resp(200, call)
     if path == "/verify" or path.startswith("/v/"):
         return _resp(200, VERIFY_HTML, "text/html; charset=utf-8")
     if path in ("/", "/index.html"):
@@ -135,22 +178,71 @@ code.tok{display:block;word-break:break-all;font-size:12px;background:#f3f1ea;pa
 a{color:var(--accent)}
 </style>"""
 
+_EXTRA_STYLE = """
+<style>
+.tabs{display:flex;gap:6px;margin:18px 0 4px}
+.tab{background:transparent;color:var(--muted);border:1px solid var(--line);margin:0;padding:9px 14px}
+.tab.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 0;border-top:1px solid var(--line);cursor:pointer}
+.row:first-child{border-top:0}.row:hover b{text-decoration:underline}
+.live{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:700;color:#b42318}
+.live:before{content:"";width:8px;height:8px;border-radius:50%;background:#e5484d;animation:pulse 1.2s infinite}
+@keyframes pulse{0%{opacity:1}50%{opacity:.25}100%{opacity:1}}
+.pill{font-size:12px;font-weight:600;padding:3px 9px;border-radius:999px;background:#eef0f3;color:var(--muted)}
+.bubbles{display:flex;flex-direction:column;gap:8px;max-height:360px;overflow:auto;padding:4px 2px}
+.bub{max-width:85%;padding:9px 12px;border-radius:12px;font-size:15px}
+.bub.caller{align-self:flex-end;background:#e7f1ee}.bub.agent{align-self:flex-start;background:#f3f1ea}
+.bub small{display:block;color:var(--muted);font-size:11px;margin-top:2px}
+.vc{border:1px solid var(--line);border-radius:12px;padding:14px;margin-top:10px;background:linear-gradient(135deg,#0b5c4a 0%,#13795f 100%);color:#fff}
+.vc .meta{color:#d5efe6}.vc button{background:#fff;color:var(--accent);margin-top:10px}
+.origin{display:flex;gap:8px;align-items:center;background:#eef6f3;border:1px solid #cfe6dd;border-radius:10px;padding:10px 12px;font-size:14px;margin-top:10px}
+a.back{display:inline-block;margin-bottom:6px;cursor:pointer}
+</style>"""
+
 WALLET_HTML = """<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>Tshepo wallet</title>""" + _STYLE + """
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Tshepo wallet</title>""" + _STYLE + _EXTRA_STYLE + """
 <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script></head><body><main>
 <header><b>Tshepo</b><span>wallet · bank-attested financial credentials</span></header>
 <div class="banner">Demo only: credentials here are computed from Investec <b>sandbox</b> (mock) data.</div>
-<div class="card" id="enter">
-  <label for="code">Code from your call with Investec</label>
-  <input id="code" class="code" maxlength="7" placeholder="ABC-123" autocomplete="off">
-  <button onclick="openCred()">Open credential</button>
-  <p id="enterErr" class="err"></p>
-</div>
-<div id="cred" hidden>
+<div class="tabs"><button class="tab on" id="tabCalls" onclick="show('calls')">My calls</button>
+<button class="tab" id="tabCode" onclick="show('code')">Open with code</button></div>
+
+<section id="calls">
+  <div class="card" id="login">
+    <label for="pin">Holder PIN</label>
+    <input id="pin" type="password" inputmode="numeric" autocomplete="off" placeholder="••••••">
+    <button onclick="login()">Show my calls</button>
+    <p id="loginErr" class="err"></p>
+  </div>
+  <div class="card" id="callList" hidden><b>Calls with Investec</b>
+    <p class="meta" style="margin:2px 0 6px">Live calls update automatically. Credentials issued on a call appear under it.</p>
+    <div id="callRows"><p class="meta">No calls yet. Call the demo line to start one.</p></div></div>
+  <div id="callDetail" hidden>
+    <a class="back" onclick="closeCall()">← All calls</a>
+    <div class="card"><div style="display:flex;justify-content:space-between;align-items:center">
+      <b id="callTitle"></b><span id="callStatus"></span></div>
+      <div class="meta" id="callMeta"></div></div>
+    <div class="card"><b>Conversation</b><div class="bubbles" id="turns"></div></div>
+    <div class="card"><b>Credentials from this call</b><div id="callCreds"><p class="meta">None issued on this call yet.</p></div></div>
+  </div>
+</section>
+
+<section id="code" hidden>
+  <div class="card" id="enter">
+    <label for="code">Code from your call with Investec</label>
+    <input id="codeIn" class="code" maxlength="7" placeholder="ABC-123" autocomplete="off">
+    <button onclick="openCred(document.getElementById('codeIn').value)">Open credential</button>
+    <p id="enterErr" class="err"></p>
+  </div>
+</section>
+
+<section id="cred" hidden>
+  <a class="back" onclick="backFromCred()">← Back</a>
   <div class="card">
     <div class="meta">Issued by <span id="iss"></span></div>
     <h2 id="title" style="margin:6px 0 2px"></h2>
     <div class="meta" id="dates"></div>
+    <div class="origin" id="origin" hidden></div>
   </div>
   <div class="card">
     <b>Choose what to share</b>
@@ -166,36 +258,98 @@ WALLET_HTML = """<!doctype html><html lang="en"><head><meta charset="utf-8">
     <code class="tok" id="tok"></code>
     <button class="ghost" onclick="navigator.clipboard.writeText(document.getElementById('tok').textContent)">Copy token</button>
   </div>
-</div>
+</section>
 <p class="meta">Verifier? <a href="/verify">Check a credential</a> · <a href="/.well-known/did.json">Issuer DID</a></p>
 </main><script>
-let CODE="";
-const fmt=t=>new Date(t*1000).toLocaleDateString(undefined,{day:"numeric",month:"short",year:"numeric"});
-async function openCred(){
-  CODE=document.getElementById("code").value.trim();
+let CODE="",SESSION=sessionStorage.getItem("tshepo_session")||"",OPEN_CALL=null,LAST="calls",timer=null;
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const day=t=>new Date(t*1000).toLocaleDateString(undefined,{day:"numeric",month:"short",year:"numeric"});
+const when=t=>new Date(t*1000).toLocaleString(undefined,{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});
+const clock=t=>new Date(t*1000).toLocaleTimeString(undefined,{hour:"2-digit",minute:"2-digit",second:"2-digit"});
+const statusBadge=s=>s==="active"?'<span class="live">Live</span>':`<span class="pill">${s==="transferred"?"Transferred to banker":"Ended"}</span>`;
+function show(tab){
+  ["calls","code","cred"].forEach(id=>$(id).hidden=id!==tab);
+  $("tabCalls").classList.toggle("on",tab==="calls");$("tabCode").classList.toggle("on",tab==="code");
+  if(tab!=="cred")LAST=tab;
+  if(tab==="calls"&&SESSION)refreshCalls();
+}
+async function api(path){
+  const r=await fetch(path,{headers:{Authorization:"Bearer "+SESSION}});
+  if(r.status===401){SESSION="";sessionStorage.removeItem("tshepo_session");$("login").hidden=false;$("callList").hidden=true;$("callDetail").hidden=true;throw new Error("auth");}
+  return r.json();
+}
+async function login(){
+  const r=await fetch("/api/holder/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({pin:$("pin").value})});
+  const j=await r.json();
+  if(!r.ok){$("loginErr").textContent=j.error;return;}
+  SESSION=j.session;sessionStorage.setItem("tshepo_session",SESSION);$("pin").value="";$("loginErr").textContent="";
+  refreshCalls();
+}
+async function refreshCalls(){
+  if(!SESSION)return;
+  $("login").hidden=true;
+  if(OPEN_CALL){return refreshCall();}
+  $("callList").hidden=false;$("callDetail").hidden=true;
+  let j;try{j=await api("/api/calls");}catch(e){return;}
+  $("callRows").innerHTML=j.calls.length?j.calls.map(c=>`<div class="row" onclick="openCall('${esc(c.id)}')">
+     <div><b>${c.channel==="CHAT"?"Chat":"Phone call"} · ${when(c.started_at)}</b><br>
+     <span class="meta">${esc(c.caller)} · ${c.credentials.length} credential${c.credentials.length===1?"":"s"}</span></div>
+     ${statusBadge(c.status)}</div>`).join(""):'<p class="meta">No calls yet. Call the demo line to start one.</p>';
+  schedule(j.calls.some(c=>c.status==="active")?2500:6000);
+}
+function schedule(ms){clearTimeout(timer);if(!$("calls").hidden)timer=setTimeout(refreshCalls,ms);}
+function openCall(id){OPEN_CALL=id;refreshCalls();}
+function closeCall(){OPEN_CALL=null;refreshCalls();}
+async function refreshCall(){
+  $("callList").hidden=true;$("callDetail").hidden=false;
+  let c;try{c=await api("/api/calls/"+encodeURIComponent(OPEN_CALL));}catch(e){return;}
+  if(c.error){$("callTitle").textContent=c.error;return;}
+  $("callTitle").textContent=(c.channel==="CHAT"?"Chat":"Phone call")+" · "+when(c.started_at);
+  $("callStatus").innerHTML=statusBadge(c.status);
+  $("callMeta").textContent=`From ${c.caller} · call reference ${c.id.slice(0,8)}`;
+  const box=$("turns"),atBottom=box.scrollHeight-box.scrollTop-box.clientHeight<40;
+  box.innerHTML=c.turns.map(t=>`<div class="bub ${t.role}">${esc(t.text)}<small>${t.role==="caller"?"You":"Investec assistant"} · ${clock(t.t)}</small></div>`).join("");
+  if(atBottom)box.scrollTop=box.scrollHeight;
+  $("callCreds").innerHTML=c.credentials.length?c.credentials.map(v=>`<div class="vc">
+     <div class="meta">Issued ${clock(v.t)} during this call · code ${esc(v.code.slice(0,3))}-${esc(v.code.slice(3))}</div>
+     <b>${esc(v.title||"Investec financial claims")}</b><div>${v.labels.map(esc).join("<br>")}</div>
+     ${v.available?`<button onclick="openCred('${esc(v.code)}')">Open &amp; share</button>`:'<div class="meta">Expired</div>'}</div>`).join("")
+     :'<p class="meta">None issued on this call yet.</p>';
+  schedule(c.status==="active"?2000:8000);
+}
+async function openCred(code){
+  CODE=String(code).trim();
   const r=await fetch("/api/credential?code="+encodeURIComponent(CODE));
   const j=await r.json();
-  if(!r.ok){document.getElementById("enterErr").textContent=j.error||"Not found";return;}
-  document.getElementById("enter").hidden=true;document.getElementById("cred").hidden=false;
-  document.getElementById("iss").textContent=j.issuer;
-  document.getElementById("title").textContent=j.title;
-  document.getElementById("dates").textContent="Issued "+fmt(j.issued_at)+" · valid until "+fmt(j.valid_until)+(j.purpose?" · "+j.purpose:"");
-  document.getElementById("claims").innerHTML=j.claims.map(c=>
-    `<label class="claim"><input type="checkbox" value="${c.name}" checked><span><b>${c.label}</b><br><span class="meta">Based on ${c.period_months} month(s) of data</span></span></label>`).join("");
+  if(!r.ok){$("enterErr").textContent=j.error||"Not found";show("code");return;}
+  clearTimeout(timer);show("cred");$("shareCard").hidden=true;
+  $("iss").textContent=j.issuer;$("title").textContent=j.title;
+  $("dates").textContent="Issued "+day(j.issued_at)+" · valid until "+day(j.valid_until)+(j.purpose?" · "+j.purpose:"");
+  const o=$("origin");
+  if(j.call){o.hidden=false;o.innerHTML=`📞 Issued during your ${j.call.channel==="CHAT"?"chat":"call"} with Investec`
+     +(j.call.started_at?` on ${when(j.call.started_at)}`:"")+(j.call.caller?` · ${esc(j.call.caller)}`:"")
+     +(SESSION?` · <a onclick="viewCall('${esc(j.call.id)}')" style="cursor:pointer">view call</a>`:"");}
+  else{o.hidden=true;}
+  $("claims").innerHTML=j.claims.map(c=>
+    `<label class="claim"><input type="checkbox" value="${esc(c.name)}" checked><span><b>${esc(c.label)}</b><br><span class="meta">Based on ${c.period_months} month(s) of data</span></span></label>`).join("");
 }
+function viewCall(id){OPEN_CALL=id;show("calls");}
+function backFromCred(){show(LAST);}
 async function share(){
   const names=[...document.querySelectorAll("#claims input:checked")].map(i=>i.value);
   if(!names.length){alert("Select at least one claim");return;}
   const r=await fetch("/api/present",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({code:CODE,disclose:names})});
   const j=await r.json();
   const url=j.link||(location.origin+"/verify#"+j.token);
-  document.getElementById("shareCard").hidden=false;
-  document.getElementById("tok").textContent=j.token;
-  const a=document.getElementById("verifyLink");a.href=url;a.textContent=url;
-  const q=document.getElementById("qr");q.innerHTML="";
+  $("shareCard").hidden=false;$("tok").textContent=j.token;
+  const a=$("verifyLink");a.href=url;a.textContent=url;
+  const q=$("qr");q.innerHTML="";
   try{new QRCode(q,{text:url,width:200,height:200,correctLevel:QRCode.CorrectLevel.M});}catch(e){q.textContent="(QR unavailable, use the link)";}
 }
-document.getElementById("code").addEventListener("keydown",e=>{if(e.key==="Enter")openCred();});
+$("codeIn").addEventListener("keydown",e=>{if(e.key==="Enter")openCred($("codeIn").value);});
+$("pin").addEventListener("keydown",e=>{if(e.key==="Enter")login();});
+show("calls");
 </script></body></html>"""
 
 VERIFY_HTML = """<!doctype html><html lang="en"><head><meta charset="utf-8">
@@ -220,6 +374,7 @@ async function verify(){
   o.innerHTML=`<span class="badge ${j.valid?"ok":"bad"}">${j.valid?"VALID":"INVALID"}</span>`
    +(j.valid?"":` <span class="meta">${j.reason||""}</span>`)
    +(j.demo?`<p class="banner" style="margin-top:12px">Demo credential from Investec sandbox (mock) data.</p>`:"")
+   +(j.issued_via?`<p class="meta">📞 Issued during a phone call (${j.issued_via})</p>`:"")
    +`<p class="meta">Issuer ${j.issuer||"?"} · expires ${fmt(j.expires_at)} · checked ${fmt(j.verified_at)}</p>`
    +(j.disclosed_claims||[]).map(c=>`<div class="claim"><span>${c.met?"✓":"✗"}</span><b>${label(c)}</b></div>`).join("")
    +((j.disclosed_claims||[]).length?"":`<p class="meta">No claims disclosed.</p>`);

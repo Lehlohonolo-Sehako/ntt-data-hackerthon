@@ -12,6 +12,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 import banking_snapshot  # reuses the DEMO-1042 alias rule
+import calls
 import common
 import investec_client as client
 import predicates
@@ -29,7 +30,7 @@ def _claim_name(c):
     return f"{c['type'].lower()}_{c['operator'].lower()}_{int(c['threshold'])}"
 
 
-def issue_financial_credential(account_alias="DEMO-1042", claims=None, purpose=""):
+def issue_financial_credential(account_alias="DEMO-1042", claims=None, purpose="", call_id=None):
     if (account_alias or "").strip().upper() != banking_snapshot._demo_alias():
         return {"status": "not_found", "message": "I couldn't find that account."}
     requested = claims or [{"type": "BALANCE"}]
@@ -71,6 +72,9 @@ def issue_financial_credential(account_alias="DEMO-1042", claims=None, purpose="
         "demo": True,
         "data_source": "Investec Open API sandbox (mock data, demo only)",
     }
+    if call_id:
+        payload["evidence"] = [{"type": "VoiceCallIssuance", "channel": "Amazon Connect",
+                                "call_id": call_id, "time": now}]
     disclosable = {_claim_name(c): {k: c[k] for k in ("type", "operator", "threshold", "currency", "met")}
                    for c in met}
     token = sdjwt.issue(payload, disclosable, common.kid(), common.sign_digest)
@@ -84,7 +88,13 @@ def issue_financial_credential(account_alias="DEMO-1042", claims=None, purpose="
                                "period_months": c["period_months"]} for c in met]),
         "issued_at": now,
         "valid_until": payload["exp"],
+        "call_id": call_id or "",
     })
+    if call_id:
+        try:
+            calls.attach_credential(call_id, code, [c["label"] for c in met])
+        except Exception as e:  # noqa: BLE001
+            logger.warning("attach_credential failed: %s", type(e).__name__)
     logger.info("issued credential code=%s claims=%s", code, [c["type"] for c in met])
     return {
         "status": "ok",
@@ -111,4 +121,5 @@ def lambda_handler(event, context):
     if tool is None:
         return {"status": "error", "message": "Unknown tool"}
     args = event if isinstance(event, dict) else {}
-    return tool(**{k: v for k, v in args.items() if k in ("account_alias", "claims", "purpose")})
+    return tool(**{k: v for k, v in args.items()
+                   if k in ("account_alias", "claims", "purpose", "call_id")})

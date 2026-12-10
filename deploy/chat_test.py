@@ -1,4 +1,5 @@
 import json
+import os
 import sys
 import time
 
@@ -6,7 +7,7 @@ import boto3
 
 R = "eu-west-2"
 I = "64bf514f-5230-4d1a-b394-013d1b81c407"
-FLOW = "7fa6e698-8c73-459d-9306-24297874b004"
+FLOW = os.environ.get("FLOW_ID", "311ce6cb-4f9b-4c88-893e-d940670af0f9")
 c = boto3.client("connect", region_name=R)
 p = boto3.client("connectparticipant", region_name=R)
 

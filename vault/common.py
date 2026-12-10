@@ -107,3 +107,58 @@ def load_presentation(link_id):
     if not item or int(item.get("expires_at", 0)) < time.time():
         return None
     return item["token"]
+
+
+# --- Holder session (PIN-gated call history) -----------------------------------------------
+HOLDER_SECRET_ARN = os.environ.get("HOLDER_SECRET_ARN", "")
+SESSION_TTL_SECONDS = 12 * 3600
+_holder_secret = None
+
+
+def holder_secret():
+    """{"pin": ..., "session_key": ...} from Secrets Manager, or None when not configured."""
+    global _holder_secret
+    if _holder_secret is None and HOLDER_SECRET_ARN:
+        import json as _json
+        raw = boto3.client("secretsmanager", region_name=REGION).get_secret_value(
+            SecretId=HOLDER_SECRET_ARN)["SecretString"]
+        _holder_secret = _json.loads(raw)
+    if not _holder_secret or not _holder_secret.get("pin") or _holder_secret["pin"] == "REPLACE_ME":
+        return None
+    return _holder_secret
+
+
+def _sign(data: bytes, key: str) -> str:
+    import hmac
+    import hashlib
+    return sdjwt.b64url(hmac.new(key.encode(), data, hashlib.sha256).digest())
+
+
+def check_pin(pin):
+    import hmac
+    secret = holder_secret()
+    return bool(secret) and hmac.compare_digest(str(pin or ""), str(secret["pin"]))
+
+
+def new_session(holder):
+    import json as _json
+    secret = holder_secret()
+    body = sdjwt.b64url(_json.dumps({"h": holder, "exp": int(time.time()) + SESSION_TTL_SECONDS}).encode())
+    return f"{body}.{_sign(body.encode(), secret['session_key'])}"
+
+
+def session_holder(token):
+    """Return the holder for a valid session token, else None."""
+    import hmac
+    import json as _json
+    secret = holder_secret()
+    if not secret or not token or "." not in token:
+        return None
+    body, sig = token.rsplit(".", 1)
+    if not hmac.compare_digest(sig, _sign(body.encode(), secret["session_key"])):
+        return None
+    try:
+        claims = _json.loads(sdjwt.b64url_decode(body))
+    except ValueError:
+        return None
+    return claims.get("h") if int(claims.get("exp", 0)) > time.time() else None

@@ -123,6 +123,11 @@ TOOLS = [
 
 _bedrock = None
 
+try:  # call records live in the vault table; optional so the agent still runs without it
+    import calls
+except ImportError:  # pragma: no cover
+    calls = None
+
 
 def _bedrock_client():
     global _bedrock
@@ -161,7 +166,7 @@ def _speakable(text):
     return re.sub(r"\s+", " ", text).strip()
 
 
-def run_turn(history, user_text):
+def run_turn(history, user_text, call_id=None):
     """Run one caller turn. Returns (reply_text, action) where action is None/Complete/Escalate."""
     messages = [{"role": m["role"], "content": [{"text": m["text"]}]} for m in history]
     messages.append({"role": "user", "content": [{"text": user_text or "(silence)"}]})
@@ -198,6 +203,8 @@ def run_turn(history, user_text):
                 if name not in GATEWAY_TOOLS:
                     raise ValueError(f"unknown tool {name}")
                 args.setdefault("account_alias", "DEMO-1042")
+                if name == "issue_financial_credential" and call_id:
+                    args["call_id"] = call_id  # links the credential to this call in the wallet
                 data = call_gateway_tool(GATEWAY_TOOLS[name], args)
             except Exception as e:  # noqa: BLE001
                 logger.warning("gateway call failed: %s", type(e).__name__)
@@ -220,8 +227,9 @@ def lambda_handler(event, context):
     except ValueError:
         history = []
 
+    call_id = attrs.get("contactId") or event.get("sessionId")
     try:
-        reply, action = run_turn(history, user_text)
+        reply, action = run_turn(history, user_text, call_id)
     except Exception as e:  # noqa: BLE001
         logger.exception("turn failed: %s", e)
         reply, action = "Sorry, I'm having trouble right now. Let me transfer you to a banker.", \
@@ -230,7 +238,13 @@ def lambda_handler(event, context):
     history += [{"role": "user", "text": user_text or "(silence)"},
                 {"role": "assistant", "text": reply}]
     attrs["history"] = json.dumps(history[-MAX_HISTORY:])
-    logger.info("turn user=%r reply=%r action=%s", user_text, reply, action)
+    logger.info("turn call=%s user=%r reply=%r action=%s", call_id, user_text, reply, action)
+    if calls and os.environ.get("TABLE_NAME"):
+        try:
+            calls.record_turn(call_id, user_text, reply, action,
+                              caller_number=attrs.get("callerNumber"), channel=attrs.get("channel"))
+        except Exception as e:  # noqa: BLE001 - never break the call for the wallet view
+            logger.warning("record_turn failed: %s", type(e).__name__)
 
     if action:
         attrs["Tool"] = action
