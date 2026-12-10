@@ -12,8 +12,13 @@ REGION = os.environ.get("AWS_REGION", "eu-west-2")
 KMS_KEY_ID = os.environ.get("KMS_KEY_ID", "alias/investec-vault-issuer")
 TABLE = os.environ.get("TABLE_NAME", "investec-vault-credentials")
 WALLET_HOST = os.environ.get("WALLET_HOST", "localhost")
-CODE_ALPHABET = "ACDEFGHJKMNPQRTUVWXY34679"  # no 0/O, 1/I/L, 2/Z, 5/S, 8/B: easy to say and hear
-CODE_TTL_SECONDS = 7 * 24 * 3600
+CODE_DIGITS = 4                 # short enough to remember from a phone call
+CODE_TTL_SECONDS = 24 * 3600    # a code is a short-lived alias; the credential lives on by ref
+CRED_PREFIX = "v_"              # credential items, keyed by an unguessable ref
+CODE_PREFIX = "c_"              # 4-digit code -> ref aliases
+LOCK_PREFIX = "lock_"           # failed-code counters per source IP
+LOCKOUT_ATTEMPTS = 5
+LOCKOUT_SECONDS = 15 * 60
 LINK_TTL_SECONDS = 30 * 24 * 3600
 LINK_PREFIX = "p_"  # presentation links share the table; codes are 6 alphanumerics
 
@@ -66,30 +71,85 @@ def public_jwk():
 
 
 def new_code():
-    raw = "".join(secrets.choice(CODE_ALPHABET) for _ in range(6))
-    return f"{raw[:3]}-{raw[3:]}"
+    return f"{secrets.randbelow(10 ** CODE_DIGITS):0{CODE_DIGITS}d}"
 
 
 def spoken(code):
-    return " ".join(ch for ch in code if ch != "-")
+    return " ".join(normalise_code(code))
 
 
 def normalise_code(code):
-    return "".join(ch for ch in (code or "").upper() if ch.isalnum())
+    return "".join(ch for ch in str(code or "") if ch.isdigit())
 
 
-def save_credential(item):
-    item = dict(item)
-    item["code"] = normalise_code(item["code"])
-    item["expires_at"] = int(time.time()) + CODE_TTL_SECONDS
-    table().put_item(Item=item)
+class CodeSpaceExhausted(Exception):
+    """No free 4-digit code after many tries (only if ~all 10,000 are active)."""
+
+
+def save_credential(item, attempts=25):
+    """Store a credential under a new ref and give it a unique, active 4-digit code.
+
+    Returns (code, ref). The code alias expires after CODE_TTL_SECONDS; the credential
+    itself stays until its own validity ends so holders can still reach it from their calls.
+    """
+    from botocore.exceptions import ClientError
+
+    now = int(time.time())
+    ref = secrets.token_urlsafe(12)
+    cred = dict(item, code=CRED_PREFIX + ref, ref=ref,
+                expires_at=int(item.get("valid_until") or now + CODE_TTL_SECONDS))
+    table().put_item(Item=cred)
+    for _ in range(attempts):
+        code = new_code()
+        try:
+            table().put_item(
+                Item={"code": CODE_PREFIX + code, "ref": ref, "expires_at": now + CODE_TTL_SECONDS},
+                ConditionExpression="attribute_not_exists(code) OR expires_at < :now",
+                ExpressionAttributeValues={":now": now})
+            return code, ref
+        except ClientError as e:
+            if e.response["Error"]["Code"] != "ConditionalCheckFailedException":
+                raise
+    raise CodeSpaceExhausted()
+
+
+def _live(item):
+    return item if item and int(item.get("expires_at", 0)) >= time.time() else None
+
+
+def load_by_ref(ref):
+    if not ref or len(ref) > 40:
+        return None
+    return _live(table().get_item(Key={"code": CRED_PREFIX + ref}).get("Item"))
 
 
 def load_credential(code):
-    item = table().get_item(Key={"code": normalise_code(code)}).get("Item")
-    if item and int(item.get("expires_at", 0)) < time.time():
+    """Resolve an active 4-digit code to its credential, or None."""
+    code = normalise_code(code)
+    if len(code) != CODE_DIGITS:
         return None
-    return item
+    alias = _live(table().get_item(Key={"code": CODE_PREFIX + code}).get("Item"))
+    return load_by_ref(alias["ref"]) if alias else None
+
+
+def locked_out(source_ip):
+    if not source_ip:
+        return False
+    item = _live(table().get_item(Key={"code": LOCK_PREFIX + source_ip}).get("Item"))
+    return bool(item) and int(item.get("misses", 0)) >= LOCKOUT_ATTEMPTS
+
+
+def record_miss(source_ip):
+    """Count a wrong code; the window restarts LOCKOUT_SECONDS after the latest miss."""
+    if not source_ip:
+        return
+    key = {"code": LOCK_PREFIX + source_ip}
+    exp = int(time.time()) + LOCKOUT_SECONDS
+    if not _live(table().get_item(Key=key).get("Item")):  # TTL deletion can lag; start fresh
+        table().put_item(Item=dict(key, misses=1, expires_at=exp))
+        return
+    table().update_item(Key=key, UpdateExpression="ADD misses :one SET expires_at = :exp",
+                        ExpressionAttributeValues={":one": 1, ":exp": exp})
 
 
 def save_presentation(token):

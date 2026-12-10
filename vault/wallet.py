@@ -5,8 +5,9 @@ GET  /wallet                   wallet page (calls with PIN, or enter the code re
 GET  /verify                   verifier page (paste a token, or open /verify#<token>)
 GET  /.well-known/did.json     did:web document for the issuer
 GET  /.well-known/jwks.json    issuer public key (JWKS)
-GET  /api/credential?code=X    credential summary + claim list for the wallet
-POST /api/present              {"code", "disclose": [claim names]} -> {"token", "link"}
+GET  /api/credential?code=1234 credential summary for an active 4-digit code (lockout after 5 misses)
+GET  /api/credential?ref=X     credential summary by its unguessable ref
+POST /api/present              {"ref", "disclose": [claim names]} -> {"token", "link"}
 GET  /v/<id>                   verifier page for a stored presentation (short link for QR)
 GET  /api/presentation/<id>    -> {"token"}
 POST /api/verify               {"token"} -> verification result
@@ -54,7 +55,7 @@ def _call_ref(item):
 
 def _summary(item):
     return {
-        "code": item["code"],
+        "ref": item["ref"],
         "call": _call_ref(item),
         "title": item.get("title"),
         "purpose": item.get("purpose"),
@@ -104,15 +105,26 @@ def lambda_handler(event, context):
             "assertionMethod": [common.kid()],
         })
     if path == "/api/credential" and method == "GET":
+        if qs.get("ref"):
+            item = common.load_by_ref(qs["ref"])
+            if not item:
+                return _resp(404, {"error": "This credential has expired or doesn't exist."})
+            return _resp(200, _summary(item))
+        ip = event.get("requestContext", {}).get("http", {}).get("sourceIp")
+        if common.locked_out(ip):
+            return _resp(429, {"error": "Too many wrong codes. Try again in 15 minutes, or sign in "
+                                        "under My calls to see your credentials."})
         item = common.load_credential(qs.get("code"))
         if not item:
-            return _resp(404, {"error": "No credential found for that code."})
+            common.record_miss(ip)
+            return _resp(404, {"error": "That code doesn't match an active credential. Codes are "
+                                        "4 digits and work for 24 hours."})
         return _resp(200, _summary(item))
     if path == "/api/present" and method == "POST":
         body = _body(event)
-        item = common.load_credential(body.get("code"))
+        item = common.load_by_ref(body.get("ref"))
         if not item:
-            return _resp(404, {"error": "No credential found for that code."})
+            return _resp(404, {"error": "This credential has expired or doesn't exist."})
         names = body.get("disclose") or [c["name"] for c in json.loads(item["claims"])]
         token = sdjwt.present(item["sd_jwt"], names)
         link = f"https://{common.WALLET_HOST}/v/{common.save_presentation(token)}"
@@ -145,9 +157,10 @@ def lambda_handler(event, context):
         if not call:
             return _resp(404, {"error": "Call not found."})
         for c in call["credentials"]:
-            item = common.load_credential(c["code"])
+            item = common.load_by_ref(c.get("ref"))
             c["title"] = item.get("title") if item else None
             c["available"] = bool(item)
+            c["code_active"] = bool(common.load_credential(c["code"]))
         return _resp(200, call)
     if path == "/verify" or path.startswith("/v/"):
         return _resp(200, VERIFY_HTML, "text/html; charset=utf-8")
@@ -158,10 +171,14 @@ def lambda_handler(event, context):
     return _resp(404, {"error": "not found"})
 
 
-_STYLE = """
+_FONTS = """<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Sora:wght@500;600;700&display=swap" rel="stylesheet">"""
+
+_STYLE = _FONTS + """
 <style>
 :root{--bg:#f6f4ef;--ink:#16181d;--muted:#5d6470;--card:#fff;--line:#e4e0d6;--accent:#0b5c4a;--ok:#11734f;--bad:#a1261b}
-*{box-sizing:border-box}body{margin:0;font:16px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;background:var(--bg);color:var(--ink)}
+*{box-sizing:border-box}body{margin:0;font:16px/1.55 Manrope,system-ui,-apple-system,Segoe UI,sans-serif;background:var(--bg);color:var(--ink)}
+h1,h2,h3,header b,.vc b,input.code{font-family:Sora,Manrope,system-ui,sans-serif;letter-spacing:-.01em}
 main{max-width:640px;margin:0 auto;padding:32px 20px 64px}
 header{display:flex;align-items:baseline;gap:10px;margin-bottom:24px}
 header b{font-size:22px;letter-spacing:.2px}header span{color:var(--muted);font-size:14px}
@@ -169,7 +186,8 @@ header b{font-size:22px;letter-spacing:.2px}header span{color:var(--muted);font-
 .banner{background:#fff6e0;border:1px solid #f0dca8;border-radius:10px;padding:10px 14px;font-size:14px;color:#6b5414}
 label{display:block;font-size:14px;color:var(--muted);margin-bottom:6px}
 input,textarea{width:100%;font:inherit;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:#fff}
-input.code{font:600 24px/1 ui-monospace,Menlo,monospace;letter-spacing:6px;text-transform:uppercase}
+input.code{font-size:32px;font-weight:700;line-height:1;letter-spacing:14px;max-width:220px;text-align:center}
+input.code::placeholder{color:#CDD2CC}
 button{font:600 15px/1 inherit;padding:12px 18px;border:0;border-radius:10px;background:var(--accent);color:#fff;cursor:pointer;margin-top:12px}
 button.ghost{background:transparent;color:var(--accent);border:1px solid var(--accent)}
 .claim{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-top:1px solid var(--line)}
@@ -233,8 +251,9 @@ WALLET_HTML = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 
 <section id="code" hidden>
   <div class="card" id="enter">
-    <label for="code">Code from your call with Investec</label>
-    <input id="codeIn" class="code" maxlength="7" placeholder="ABC-123" autocomplete="off">
+    <label for="codeIn">Code from your call</label>
+    <input id="codeIn" class="code" maxlength="4" inputmode="numeric" pattern="[0-9]{4}" placeholder="0000" autocomplete="one-time-code" aria-describedby="codeHelp">
+    <p class="meta" id="codeHelp" style="margin:8px 0 0">The 4-digit code the assistant read out. It works for 24 hours.</p>
     <button onclick="openCred(document.getElementById('codeIn').value)">Open credential</button>
     <p id="enterErr" class="err"></p>
   </div>
@@ -265,7 +284,7 @@ WALLET_HTML = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 </section>
 <p class="meta">Verifier? <a href="/verify">Check a credential</a> · <a href="/.well-known/did.json">Issuer DID</a></p>
 </main><script>
-let CODE="",SESSION=sessionStorage.getItem("tshepo_session")||"",OPEN_CALL=null,LAST="calls",timer=null;
+let REF="",SESSION=sessionStorage.getItem("tshepo_session")||"",OPEN_CALL=null,LAST="calls",timer=null;
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const day=t=>new Date(t*1000).toLocaleDateString(undefined,{day:"numeric",month:"short",year:"numeric"});
@@ -316,17 +335,23 @@ async function refreshCall(){
   box.innerHTML=c.turns.map(t=>`<div class="bub ${t.role}">${esc(t.text)}<small>${t.role==="caller"?"You":"Investec assistant"} · ${clock(t.t)}</small></div>`).join("");
   if(atBottom)box.scrollTop=box.scrollHeight;
   $("callCreds").innerHTML=c.credentials.length?c.credentials.map(v=>`<div class="vc">
-     <div class="meta">Issued ${clock(v.t)} during this call · code ${esc(v.code.slice(0,3))}-${esc(v.code.slice(3))}</div>
+     <div class="meta">Issued ${clock(v.t)} during this call · ${v.code_active?"code "+esc(v.code)+" active":"code expired, still yours here"}</div>
      <b>${esc(v.title||"Investec financial claims")}</b><div>${v.labels.map(esc).join("<br>")}</div>
-     ${v.available?`<button onclick="openCred('${esc(v.code)}')">Open &amp; share</button>`:'<div class="meta">Expired</div>'}</div>`).join("")
+     ${v.available&&v.ref?`<button onclick="openRef('${esc(v.ref)}')">Open &amp; share</button>`:'<div class="meta">Expired</div>'}</div>`).join("")
      :'<p class="meta">None issued on this call yet.</p>';
   schedule(c.status==="active"?2000:8000);
 }
 async function openCred(code){
-  CODE=String(code).trim();
-  const r=await fetch("/api/credential?code="+encodeURIComponent(CODE));
+  const digits=String(code).replace(/\\D/g,"");
+  if(digits.length!==4){$("enterErr").textContent="Enter the 4-digit code from your call.";show("code");return;}
+  return loadCred("/api/credential?code="+digits);
+}
+function openRef(ref){return loadCred("/api/credential?ref="+encodeURIComponent(ref));}
+async function loadCred(url){
+  const r=await fetch(url);
   const j=await r.json();
   if(!r.ok){$("enterErr").textContent=j.error||"Not found";show("code");return;}
+  REF=j.ref;$("enterErr").textContent="";
   clearTimeout(timer);show("cred");$("shareCard").hidden=true;
   $("iss").textContent=j.issuer;$("title").textContent=j.title;
   $("dates").textContent="Issued "+day(j.issued_at)+" · valid until "+day(j.valid_until)+(j.purpose?" · "+j.purpose:"");
@@ -343,7 +368,7 @@ function backFromCred(){show(LAST);}
 async function share(){
   const names=[...document.querySelectorAll("#claims input:checked")].map(i=>i.value);
   if(!names.length){alert("Select at least one claim");return;}
-  const r=await fetch("/api/present",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({code:CODE,disclose:names})});
+  const r=await fetch("/api/present",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({ref:REF,disclose:names})});
   const j=await r.json();
   const url=j.link||(location.origin+"/verify#"+j.token);
   $("shareCard").hidden=false;$("tok").textContent=j.token;

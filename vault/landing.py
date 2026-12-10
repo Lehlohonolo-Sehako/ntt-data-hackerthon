@@ -15,14 +15,14 @@ LANDING_HTML = """<!doctype html>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%235B3FA8'/%3E%3Cpath d='M9 16.5l4.5 4.5L23 11.5' stroke='%23fff' stroke-width='3.2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Public+Sans:ital,wght@0,400;0,600;0,700;1,400&family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Sora:wght@500;600;700;800&display=swap" rel="stylesheet">
 <style>
 :root{
   --mist:#EEF1EC; --paper:#FAFBF8; --ink:#16231C; --ink-2:#3C4A42; --muted:#5F6D65;
   --rule:#D3DAD3; --jac:#5B3FA8; --jac-deep:#432C85; --jac-soft:#E9E3F7;
   --bush:#2E6A4B; --bush-soft:#DCEBE2; --sun:#E9B949;
-  --display:"Bricolage Grotesque", "Helvetica Neue", Arial, sans-serif;
-  --body:"Public Sans", "Helvetica Neue", Arial, sans-serif;
+  --display:"Sora", "Helvetica Neue", Arial, sans-serif;
+  --body:"Manrope", "Helvetica Neue", Arial, sans-serif;
   --wrap:1160px;
 }
 *{box-sizing:border-box}
@@ -32,8 +32,8 @@ a{color:var(--jac)}
 a:focus-visible,button:focus-visible{outline:3px solid var(--jac);outline-offset:3px;border-radius:6px}
 .wrap{max-width:var(--wrap);margin:0 auto;padding:0 28px}
 h1,h2,h3{font-family:var(--display);letter-spacing:-.02em;margin:0;color:var(--ink)}
-h1{font-size:clamp(2.6rem,5.6vw,4.6rem);line-height:1.02;font-weight:800;font-variation-settings:"opsz" 96}
-h2{font-size:clamp(2rem,3.6vw,3rem);line-height:1.08;font-weight:700;max-width:18ch}
+h1{font-size:clamp(2.5rem,5.2vw,4.25rem);line-height:1.04;font-weight:700;letter-spacing:-.035em}
+h2{font-size:clamp(1.9rem,3.4vw,2.75rem);line-height:1.1;font-weight:700;letter-spacing:-.03em;max-width:19ch}
 h3{font-size:1.3rem;line-height:1.25;font-weight:700}
 p{margin:0}
 .lede{font-size:1.25rem;line-height:1.55;color:var(--ink-2);max-width:34em}
@@ -98,7 +98,7 @@ nav.scrolled{border-bottom-color:var(--rule)}
 .claims li{display:flex;gap:10px;align-items:center;font-size:1rem}
 .tick{width:22px;height:22px;border-radius:50%;background:rgba(255,255,255,.18);display:grid;place-items:center;flex:none}
 .vcfoot{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;font-size:.85rem;color:rgba(255,255,255,.8);border-top:1px solid rgba(255,255,255,.22);padding-top:12px}
-.code{font:700 1.15rem var(--display);letter-spacing:.12em;color:#fff}
+.code{font:700 1.5rem var(--display);letter-spacing:.22em;color:#fff}
 .replay{position:absolute;right:22px;bottom:-46px;background:none;border:0;color:var(--muted);font:700 .92rem var(--body);cursor:pointer;padding:6px}
 .replay:hover{color:var(--ink)}
 
@@ -122,7 +122,7 @@ nav.scrolled{border-bottom-color:var(--rule)}
 /* steps */
 .steps{list-style:none;padding:0;margin:56px 0 0;display:grid;grid-template-columns:repeat(4,1fr);gap:0;counter-reset:s;border-top:2px solid var(--ink)}
 .steps li{padding:26px 26px 0 0;counter-increment:s}
-.steps li:before{content:counter(s);display:block;font:800 3.4rem/1 var(--display);color:var(--jac);margin-bottom:16px;font-variation-settings:"opsz" 96}
+.steps li:before{content:counter(s);display:block;font:700 3.2rem/1 var(--display);color:var(--jac);margin-bottom:16px;letter-spacing:-.04em}
 .steps h3{margin-bottom:10px}
 .steps p{color:var(--ink-2)}
 .say{display:block;margin-top:12px;font-style:italic;color:var(--ink)}
@@ -228,7 +228,7 @@ footer{padding:56px 0 64px;color:var(--muted);font-size:.95rem}
       <div class="turn you" data-at="400"><small>You</small>Hi, I'm applying for a flat. Can you prove my balance is over R20,000?</div>
       <div class="turn bot" data-at="2200"><small>Assistant</small>Sure. I'll check your account and issue a credential with just that fact.</div>
       <div class="working" data-at="3600" aria-hidden="true"><span></span><span></span><span></span>Checking the account and signing</div>
-      <div class="turn bot" data-at="5200"><small>Assistant</small>Done. Open your wallet and enter code <span style="white-space:nowrap">3 6 H J G E</span>.</div>
+      <div class="turn bot" data-at="5200"><small>Assistant</small>Done. Open your wallet and enter code <span style="white-space:nowrap">4 7 1 2</span>.</div>
     </div>
     <div class="vc" id="vc" data-at="6000">
       <div class="vchead"><div><b>Financial claims</b><div style="font-size:.85rem;opacity:.8">Bank-attested credential</div></div><span class="chip" aria-hidden="true"></span></div>
@@ -236,7 +236,7 @@ footer{padding:56px 0 64px;color:var(--muted);font-size:.95rem}
         <li><span class="tick" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 24 24"><path d="M5 12.5l4.2 4.2L19 7" stroke="#fff" stroke-width="3.6" fill="none" stroke-linecap="round"/></svg></span>Available balance of at least R20,000</li>
         <li><span class="tick" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 24 24"><path d="M5 12.5l4.2 4.2L19 7" stroke="#fff" stroke-width="3.6" fill="none" stroke-linecap="round"/></svg></span>No overdraft in the period</li>
       </ul>
-      <div class="vcfoot"><span>Issued during your call<br>Signed by the issuer's key</span><span class="code">36H-JGE</span></div>
+      <div class="vcfoot"><span>Issued during your call<br>Signed by the issuer's key</span><span class="code">4712</span></div>
     </div>
     <button class="replay" id="replay" type="button">Replay the call</button>
   </div>
@@ -277,7 +277,7 @@ footer{padding:56px 0 64px;color:var(--muted);font-size:.95rem}
   <ol class="steps">
     <li><h3>Call the assistant</h3><p>Talk to it like a person. It answers balance questions and handles the routine stuff on the spot.</p></li>
     <li><h3>Ask for proof</h3><p>Say what you need to prove and for whom. The assistant checks your account against that threshold.</p><span class="say">"Prove I earn more than R30,000 a month, it's for a car loan."</span></li>
-    <li><h3>Get your credential</h3><p>It's signed and saved to your wallet, linked to the call it came from. The assistant reads you a short code too.</p></li>
+    <li><h3>Get your credential</h3><p>It's signed and saved to your wallet, linked to the call it came from. The assistant also reads you a 4-digit code, valid for 24 hours.</p></li>
     <li><h3>Share what you choose</h3><p>Pick the claims to reveal and send a link or QR code. The verifier sees a valid or invalid result, nothing more.</p></li>
   </ol>
 </div></section>
@@ -364,7 +364,7 @@ footer{padding:56px 0 64px;color:var(--muted);font-size:.95rem}
       <ol>
         <li>Call the demo line and say your reference is DEMO-1042.</li>
         <li>Ask: "Can you prove my balance is over R20,000?"</li>
-        <li>Open your wallet and enter the code the assistant reads out.</li>
+        <li>Open your wallet and enter the 4-digit code the assistant reads out.</li>
         <li>Share one claim and open the link as a verifier would.</li>
       </ol>
     </div>

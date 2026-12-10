@@ -242,7 +242,7 @@ def _voice_and_vault(investec_tools):
                 {"Effect": "Allow", "Action": ["kms:Verify", "kms:GetPublicKey"],
                  "Resource": {"Fn::GetAtt": ["VaultKey", "Arn"]}},
                 {"Effect": "Allow", "Action": ["dynamodb:GetItem", "dynamodb:PutItem",
-                                               "dynamodb:Query"],
+                                               "dynamodb:UpdateItem", "dynamodb:Query"],
                  "Resource": [{"Fn::GetAtt": ["VaultTable", "Arn"]},
                               {"Fn::Sub": "${VaultTable.Arn}/index/*"}]},
                 {"Effect": "Allow", "Action": "secretsmanager:GetSecretValue",

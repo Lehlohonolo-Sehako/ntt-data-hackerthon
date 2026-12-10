@@ -78,21 +78,22 @@ def issue_financial_credential(account_alias="DEMO-1042", claims=None, purpose="
     disclosable = {_claim_name(c): {k: c[k] for k in ("type", "operator", "threshold", "currency", "met")}
                    for c in met}
     token = sdjwt.issue(payload, disclosable, common.kid(), common.sign_digest)
-    code = common.new_code()
-    common.save_credential({
-        "code": code,
-        "sd_jwt": token,
-        "title": payload["title"],
-        "purpose": payload["purpose"],
-        "claims": json.dumps([{"name": _claim_name(c), "label": c["label"],
-                               "period_months": c["period_months"]} for c in met]),
-        "issued_at": now,
-        "valid_until": payload["exp"],
-        "call_id": call_id or "",
-    })
+    try:
+        code, ref = common.save_credential({
+            "sd_jwt": token,
+            "title": payload["title"],
+            "purpose": payload["purpose"],
+            "claims": json.dumps([{"name": _claim_name(c), "label": c["label"],
+                                   "period_months": c["period_months"]} for c in met]),
+            "issued_at": now,
+            "valid_until": payload["exp"],
+            "call_id": call_id or "",
+        })
+    except common.CodeSpaceExhausted:
+        return {"status": "busy", "message": "I couldn't issue that right now. Please try again shortly."}
     if call_id:
         try:
-            calls.attach_credential(call_id, code, [c["label"] for c in met])
+            calls.attach_credential(call_id, code, ref, [c["label"] for c in met])
         except Exception as e:  # noqa: BLE001
             logger.warning("attach_credential failed: %s", type(e).__name__)
     logger.info("issued credential code=%s claims=%s", code, [c["type"] for c in met])
@@ -105,7 +106,8 @@ def issue_financial_credential(account_alias="DEMO-1042", claims=None, purpose="
         "unmet_claims": unmet,
         "message": (f"Your credential is ready. It proves: {'; '.join(c['label'] for c in met)}. "
                     + (f"I couldn't include: {'; '.join(unmet)}. " if unmet else "")
-                    + f"Open the Tshepo wallet and enter code {common.spoken(code)}."),
+                    + f"Open the Tshepo wallet and enter the 4-digit code {common.spoken(code)}. "
+                    + "The code works for 24 hours."),
     }
 
 

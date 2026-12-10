@@ -54,14 +54,14 @@ def record_turn(call_id, user_text, reply, action=None, caller_number=None, chan
     )
 
 
-def attach_credential(call_id, code, labels):
+def attach_credential(call_id, code, ref, labels):
     if not call_id:
         return
     common.table().update_item(
         Key=_key(call_id),
         UpdateExpression="SET credentials = list_append(if_not_exists(credentials, :empty), :c)",
         ExpressionAttributeValues={":empty": [], ":c": [{"code": common.normalise_code(code),
-                                                          "labels": labels,
+                                                          "ref": ref, "labels": labels,
                                                           "t": int(time.time())}]},
     )
 
@@ -78,8 +78,8 @@ def _view(item, with_turns):
         "caller": item.get("caller"),
         "started_at": int(item.get("started_at", 0)),
         "last_activity": int(item.get("last_activity", 0)),
-        "credentials": [{"code": c["code"], "labels": c.get("labels", []), "t": int(c.get("t", 0))}
-                        for c in item.get("credentials", [])],
+        "credentials": [{"code": c["code"], "ref": c.get("ref"), "labels": c.get("labels", []),
+                         "t": int(c.get("t", 0))} for c in item.get("credentials", [])],
     }
     if with_turns:
         out["turns"] = [{"role": t["role"], "text": t["text"], "t": int(t["t"])}

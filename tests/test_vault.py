@@ -111,13 +111,13 @@ def test_predicates():
         predicates.evaluate("CREDIT_SCORE", 1, BAL, TXNS)
 
 
-def test_codes_are_speakable():
+def test_codes_are_four_digits():
     import common
-    code = common.new_code()
-    assert len(code) == 7 and code[3] == "-"
-    assert not set(code.replace("-", "")) & set("0O1IL2Z5S8B")
-    assert common.normalise_code(" abc-def ") == "ABCDEF"
-    assert hashlib  # keep import used
+    for _ in range(200):
+        code = common.new_code()
+        assert len(code) == 4 and code.isdigit()
+    assert common.spoken("0471") == "0 4 7 1"
+    assert common.normalise_code(" 04-71 ") == "0471"
 
 
 def test_wallet_short_link_roundtrip(monkeypatch):
@@ -134,13 +134,14 @@ def test_wallet_short_link_roundtrip(monkeypatch):
             TableName=common.TABLE, BillingMode="PAY_PER_REQUEST",
             AttributeDefinitions=[{"AttributeName": "code", "AttributeType": "S"}],
             KeySchema=[{"AttributeName": "code", "KeyType": "HASH"}])
-        common.save_credential({"code": "ACD-EFG", "sd_jwt": "jwt~d1~", "title": "t", "purpose": "",
-                                "claims": json.dumps([{"name": "x", "label": "X", "period_months": 1}]),
-                                "issued_at": 1, "valid_until": 2})
+        code, ref = common.save_credential({
+            "sd_jwt": "jwt~d1~", "title": "t", "purpose": "",
+            "claims": json.dumps([{"name": "x", "label": "X", "period_months": 1}]),
+            "issued_at": 1, "valid_until": 9999999999})
         monkeypatch.setattr(wallet.sdjwt, "present", lambda tok, names: "jwt~d1~")
 
         ev = {"requestContext": {"http": {"method": "POST"}}, "rawPath": "/api/present",
-              "body": json.dumps({"code": "acd-efg", "disclose": ["x"]})}
+              "body": json.dumps({"ref": ref, "disclose": ["x"]})}
         out = json.loads(wallet.lambda_handler(ev, None)["body"])
         assert out["link"].startswith("https://wallet.example/v/")
         assert len(out["link"]) < 50  # short enough for a sparse QR code
@@ -157,7 +158,8 @@ def test_wallet_short_link_roundtrip(monkeypatch):
         assert missing["statusCode"] == 404
         # a link id can't be used as a wallet code and vice versa
         assert common.load_credential("p_" + link_id) is None
-        assert common.load_presentation("ACDEFG") is None
+        assert common.load_presentation(code) is None
+        assert common.load_credential(code)["ref"] == ref
 
 
 def test_landing_and_wallet_routes():

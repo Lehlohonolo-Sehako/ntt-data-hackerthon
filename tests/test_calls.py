@@ -40,12 +40,13 @@ def test_record_turns_and_attach_credential(aws):
     calls.record_turn("c-1", "What's my balance?", "R33,607.16.", caller_number="+27821234567",
                       channel="VOICE")
     calls.record_turn("c-1", "Prove it", "Your credential is ready.")
-    calls.attach_credential("c-1", "ABC-DEF", ["Available balance of at least R20,000"])
+    calls.attach_credential("c-1", "0471", "ref123", ["Available balance of at least R20,000"])
     call = calls.get_call("c-1")
     assert call["status"] == "active"
     assert call["caller"] == "•••• 4567"  # full number never stored
     assert [t["role"] for t in call["turns"]] == ["caller", "agent", "caller", "agent"]
-    assert call["credentials"][0]["code"] == "ABCDEF"
+    assert call["credentials"][0]["code"] == "0471"
+    assert call["credentials"][0]["ref"] == "ref123"
     calls.record_turn("c-1", "No, that's all", "Goodbye.", action="Complete")
     assert calls.get_call("c-1")["status"] == "ended"
     assert [c["id"] for c in calls.list_calls()] == ["c-1"]
@@ -124,3 +125,54 @@ def test_agent_passes_call_id_to_credential_tool(monkeypatch):
     assert seen["args"]["call_id"] == "contact-123"
     assert seen["args"]["account_alias"] == "DEMO-1042"
     assert out["messages"][0]["content"] == "Your code is A B C."
+
+
+def _cred(**extra):
+    return dict({"sd_jwt": "jwt~d~", "title": "t", "purpose": "", "issued_at": 1,
+                 "valid_until": int(time.time()) + 86400 * 180,
+                 "claims": json.dumps([{"name": "x", "label": "X", "period_months": 1}])}, **extra)
+
+
+def test_codes_are_unique_among_active_credentials(aws, monkeypatch):
+    first, _ = aws.save_credential(_cred())
+    picks = iter([first, first, "0042"])  # first two collide with the active code
+    monkeypatch.setattr(aws, "new_code", lambda: next(picks))
+    second, _ = aws.save_credential(_cred())
+    assert second == "0042"
+
+
+def test_expired_code_can_be_reused_and_ref_outlives_code(aws, monkeypatch):
+    code, ref = aws.save_credential(_cred())
+    aws.table().update_item(Key={"code": aws.CODE_PREFIX + code}, UpdateExpression="SET expires_at = :t",
+                            ExpressionAttributeValues={":t": int(time.time()) - 1})
+    assert aws.load_credential(code) is None          # code lapsed after 24h
+    assert aws.load_by_ref(ref)["ref"] == ref         # credential still reachable by ref
+    monkeypatch.setattr(aws, "new_code", lambda: code)
+    again, ref2 = aws.save_credential(_cred())        # lapsed code may be handed out again
+    assert again == code and aws.load_credential(code)["ref"] == ref2
+
+
+def test_code_space_exhausted(aws, monkeypatch):
+    code, _ = aws.save_credential(_cred())
+    monkeypatch.setattr(aws, "new_code", lambda: code)
+    with pytest.raises(aws.CodeSpaceExhausted):
+        aws.save_credential(_cred(), attempts=3)
+
+
+def test_wrong_codes_lock_out_after_five(aws):
+    import wallet
+
+    def lookup(code, ip="203.0.113.7"):
+        ev = {"requestContext": {"http": {"method": "GET", "sourceIp": ip}, "domainName": "w"},
+              "rawPath": "/api/credential", "queryStringParameters": {"code": code}}
+        return wallet.lambda_handler(ev, None)["statusCode"]
+
+    good, _ = aws.save_credential(_cred())
+    wrong = "0000" if good != "0000" else "0001"
+    assert [lookup(wrong) for _ in range(5)] == [404] * 5
+    assert lookup(good) == 429                        # locked, even with the right code
+    assert lookup(good, ip="198.51.100.9") == 200     # other callers unaffected
+    aws.table().update_item(Key={"code": aws.LOCK_PREFIX + "203.0.113.7"},
+                            UpdateExpression="SET expires_at = :t",
+                            ExpressionAttributeValues={":t": int(time.time()) - 1})
+    assert lookup(good) == 200                        # window over
