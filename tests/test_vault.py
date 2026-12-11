@@ -174,6 +174,6 @@ def test_landing_and_wallet_routes():
     assert status == 200 and ctype.startswith("text/html")
     assert "Prove you can afford it" in body and 'href="/wallet"' in body
     assert "tel:+14406911030" in body
-    assert "isn't affiliated with or endorsed by Investec" in body
+    assert "Lebone Private Bank is a fictional bank" in body and "Investec" not in body
     status, _, body = get("/wallet")
     assert status == 200 and "Holder PIN" in body and 'href="/"' in body

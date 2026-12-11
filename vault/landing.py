@@ -219,7 +219,7 @@ footer{padding:56px 0 64px;color:var(--muted);font-size:.95rem}
       <a class="btn primary" href="tel:""" + DEMO_NUMBER_TEL + """">Call the demo line</a>
       <a class="btn line" href="/wallet">Open your wallet</a>
     </div>
-    <p class="note">Demo line <b>""" + DEMO_NUMBER_DISPLAY + """</b>. It runs on Investec Open API <b>sandbox</b> data, so no real accounts are touched.</p>
+    <p class="note">Demo line <b>""" + DEMO_NUMBER_DISPLAY + """</b>. It runs on a fictional bank, Lebone Private Bank, with open-banking <b>sandbox</b> data, so no real accounts are touched.</p>
   </div>
 
   <div class="stage" id="stage" aria-label="Example call: a caller asks for proof of balance and receives a credential">
@@ -348,7 +348,7 @@ footer{padding:56px 0 64px;color:var(--muted);font-size:.95rem}
     <div class="join" aria-hidden="true">›</div>
     <div class="node key" role="listitem"><b>AgentCore Gateway</b><span>Gives the assistant its tools over MCP</span></div>
     <div class="join" aria-hidden="true">›</div>
-    <div class="node" role="listitem"><b>Bank data</b><span>Read-only Investec Open API, sandbox</span></div>
+    <div class="node" role="listitem"><b>Bank data</b><span>Read-only open-banking API, sandbox</span></div>
     <div class="join" aria-hidden="true">›</div>
     <div class="node" role="listitem"><b>Issuer + KMS</b><span>Checks the claim and signs the SD-JWT</span></div>
     <div class="join" aria-hidden="true">›</div>
@@ -381,7 +381,7 @@ footer{padding:56px 0 64px;color:var(--muted);font-size:.95rem}
 </main>
 
 <footer><div class="wrap fgrid">
-  <p><b style="color:var(--ink)">Tshepo</b> means trust and hope in Sesotho and Setswana. This is a hackathon demo built on the Investec Open API sandbox. It isn't an Investec product and isn't affiliated with or endorsed by Investec. Credentials issued here are for demonstration only and say so inside the credential.</p>
+  <p><b style="color:var(--ink)">Tshepo</b> means trust and hope in Sesotho and Setswana. This is a hackathon demo. Lebone Private Bank is a fictional bank, and all account data comes from an open-banking sandbox with mock data. Credentials issued here are for demonstration only and say so inside the credential.</p>
   <nav aria-label="Footer"><a href="/wallet">Wallet</a><a href="/verify">Verify</a><a href="/.well-known/jwks.json">Issuer keys</a></nav>
 </div></footer>
 

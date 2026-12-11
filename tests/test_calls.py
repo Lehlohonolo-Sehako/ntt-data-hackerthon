@@ -176,3 +176,45 @@ def test_wrong_codes_lock_out_after_five(aws):
                             UpdateExpression="SET expires_at = :t",
                             ExpressionAttributeValues={":t": int(time.time()) - 1})
     assert lookup(good) == 200                        # window over
+
+
+def test_invented_wallet_codes_never_reach_the_caller(monkeypatch):
+    import voice_agent
+
+    replies = iter(["Your wallet code is 37147532.", "Your wallet code is 9999."])
+
+    class LyingBedrock:
+        def converse(self, **kw):
+            return {"output": {"message": {"role": "assistant", "content": [{"text": next(replies)}]}}}
+
+    monkeypatch.setattr(voice_agent, "_bedrock", LyingBedrock())
+    reply, action = voice_agent.run_turn([], "prove my balance is over R20,000")
+    assert reply == voice_agent.NO_CODE_REPLY and action is None
+
+
+def test_invented_code_check_is_specific():
+    import voice_agent as v
+    assert v._invented_code("Enter the 4-digit code 1 7 3 2.", set())
+    assert not v._invented_code("Enter the 4-digit code 1 7 3 2.", {"1732"})
+    assert not v._invented_code("Your balance is R33,607.16 as of 2026-12-10.", set())
+    assert not v._invented_code("Your code is ready: 1 7 3 2, issued 2026-12-10.", {"1732"})
+
+
+def test_agent_retries_after_invented_code_then_uses_real_one(monkeypatch):
+    import voice_agent
+    steps = iter([
+        {"content": [{"text": "Your wallet code is 5555."}]},
+        {"content": [{"toolUse": {"toolUseId": "t1", "name": "issue_financial_credential",
+                                  "input": {"claims": [{"type": "BALANCE"}]}}}]},
+        {"content": [{"text": "Done. Enter the 4-digit code 1 7 3 2."}]},
+    ])
+
+    class Bedrock:
+        def converse(self, **kw):
+            return {"output": {"message": dict(role="assistant", **next(steps))}}
+
+    monkeypatch.setattr(voice_agent, "_bedrock", Bedrock())
+    monkeypatch.setattr(voice_agent, "call_gateway_tool",
+                        lambda name, args: {"status": "ok", "wallet_code": "1732"})
+    reply, _ = voice_agent.run_turn([], "prove my balance")
+    assert reply == "Done. Enter the 4-digit code 1 7 3 2."

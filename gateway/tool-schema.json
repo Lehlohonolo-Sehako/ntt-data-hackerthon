@@ -1,7 +1,7 @@
 [
   {
     "name": "get_investec_account_snapshot",
-    "description": "Read-only. Returns the customer's available balance and most recent transaction from the last 7 days for their demo Investec private bank account. Always pass account_alias DEMO-1042.",
+    "description": "Read-only. Returns the customer's available balance and most recent transaction from the last 7 days for their demo Lebone Private Bank account. Always pass account_alias DEMO-1042.",
     "inputSchema": {
       "type": "object",
       "properties": {

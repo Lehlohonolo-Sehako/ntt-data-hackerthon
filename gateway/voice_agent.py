@@ -1,7 +1,7 @@
 """Conversational voice agent: Lex V2 code hook -> Claude on Bedrock -> AgentCore Gateway (MCP).
 
 Every caller utterance reaches this Lambda (via the Lex FallbackIntent). Claude decides
-whether to call the Investec tool, which is invoked through the IAM-authenticated AgentCore
+whether to call the banking tool, which is invoked through the IAM-authenticated AgentCore
 Gateway with SigV4-signed MCP JSON-RPC. Normal turns keep the conversation open
 (ElicitIntent); the complete/escalate tools close it and set the `Tool` session attribute
 that the Connect flow branches on.
@@ -31,8 +31,9 @@ GATEWAY_TOOLS = {  # Bedrock tool name -> AgentCore Gateway tool name (<target>_
 }
 MAX_HISTORY = 12
 
-SYSTEM_PROMPT = """You are the Investec private banking voice assistant on a live phone call.
-This is a DEMO using Investec sandbox data, not real customer accounts.
+SYSTEM_PROMPT = """You are the Lebone Private Bank voice assistant on a live phone call.
+Lebone Private Bank is a fictional demo bank. This is a DEMO using open-banking sandbox
+(mock) data, not real customer accounts. Never mention any other bank by name.
 
 Speak naturally and briefly: one or two short sentences per reply, no lists, no markdown,
 no emojis. Amounts are South African rand; say them like "R33,607.16".
@@ -48,6 +49,10 @@ fit (BALANCE, INFLOW, SALARY, NO_OVERDRAFT, with a rand threshold if they gave o
 the wallet code slowly, character by character, and tell them to open the Tshepo wallet and
 enter it. Mention any claims that were not met. Never state their actual balance in the
 credential flow; the credential only proves thresholds.
+
+You do not know any wallet code until issue_financial_credential returns one. Never make up,
+guess or repeat an old code: every time the caller asks for proof, call the tool and read
+back exactly the wallet_code it returns.
 
 Never read out account numbers or account IDs.
 Never give financial, investment or tax advice; politely decline and offer a banker.
@@ -65,7 +70,7 @@ TOOLS = [
     {"toolSpec": {
         "name": "get_account_snapshot",
         "description": "Read-only. Returns the available balance and most recent transaction "
-                       "(last 7 days) for the caller's demo Investec account.",
+                       "(last 7 days) for the caller's demo Lebone account.",
         "inputSchema": {"json": {
             "type": "object",
             "properties": {"account_alias": {"type": "string",
@@ -166,12 +171,34 @@ def _speakable(text):
     return re.sub(r"\s+", " ", text).strip()
 
 
+_CODE_CLAIM = re.compile(r"\bcode\b", re.I)
+
+
+def _digit_runs(text):
+    """Digit sequences of 4+ digits, allowing spoken spacing like '1 7 3 2'."""
+    return {re.sub(r"\D", "", m) for m in re.findall(r"\d(?:[\s-]?\d){3,}", text or "")}
+
+
+def _invented_code(text, issued_codes):
+    """True if the reply states a code (digits right after the word 'code') no tool returned."""
+    for m in _CODE_CLAIM.finditer(text or ""):
+        first = re.search(r"\d(?:[\s-]?\d){3,}", text[m.end():m.end() + 40])
+        if first and re.sub(r"\D", "", first.group()) not in issued_codes:
+            return True
+    return False
+
+
+NO_CODE_REPLY = ("Sorry, I couldn't issue that credential just now. "
+                 "Would you like me to try again?")
+
+
 def run_turn(history, user_text, call_id=None):
     """Run one caller turn. Returns (reply_text, action) where action is None/Complete/Escalate."""
     messages = [{"role": m["role"], "content": [{"text": m["text"]}]} for m in history]
     messages.append({"role": "user", "content": [{"text": user_text or "(silence)"}]})
 
-    for _ in range(4):  # bounded tool loop
+    issued_codes, corrected = set(), False
+    for _ in range(5):  # bounded tool loop
         resp = _bedrock_client().converse(
             modelId=MODEL_ID,
             system=[{"text": SYSTEM_PROMPT}],
@@ -185,6 +212,17 @@ def run_turn(history, user_text, call_id=None):
         text = _speakable(" ".join(c["text"] for c in out["content"] if "text" in c))
 
         if not tool_uses:
+            if _invented_code(text, issued_codes):
+                # The model stated a code no tool returned: never let a fake code reach the caller.
+                logger.warning("blocked invented wallet code")
+                if corrected:
+                    return NO_CODE_REPLY, None
+                corrected = True
+                messages.append({"role": "user", "content": [{"text": (
+                    "System check: that reply contained a wallet code that issue_financial_credential "
+                    "did not return. Do not say any code you did not get from the tool. If the caller "
+                    "wants proof, call issue_financial_credential now.")}]})
+                continue
             return text or "Sorry, could you say that again?", None
 
         results = []
@@ -198,7 +236,7 @@ def run_turn(history, user_text, call_id=None):
                             "Would you like me to transfer you to a banker?"), None
                 return args.get("message") or "Let me transfer you to a banker.", "Escalate"
             if name == "end_call":
-                return args.get("message") or "Thank you for calling Investec. Goodbye.", "Complete"
+                return args.get("message") or "Thank you for calling Lebone Private Bank. Goodbye.", "Complete"
             try:
                 if name not in GATEWAY_TOOLS:
                     raise ValueError(f"unknown tool {name}")
@@ -206,6 +244,8 @@ def run_turn(history, user_text, call_id=None):
                 if name == "issue_financial_credential" and call_id:
                     args["call_id"] = call_id  # links the credential to this call in the wallet
                 data = call_gateway_tool(GATEWAY_TOOLS[name], args)
+                if name == "issue_financial_credential" and data.get("wallet_code"):
+                    issued_codes.add(str(data["wallet_code"]))
             except Exception as e:  # noqa: BLE001
                 logger.warning("gateway call failed: %s", type(e).__name__)
                 data = {"status": "upstream_error",

@@ -225,7 +225,7 @@ WALLET_HTML = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Tshepo wallet</title>""" + _STYLE + _EXTRA_STYLE + """
 <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script></head><body><main>
 <header><a href="/" style="color:inherit;text-decoration:none"><b>Tshepo</b></a><span>wallet · bank-attested financial credentials</span></header>
-<div class="banner">Demo only: credentials here are computed from Investec <b>sandbox</b> (mock) data.</div>
+<div class="banner">Demo only: credentials here are computed from open-banking <b>sandbox</b> (mock) data.</div>
 <div class="tabs"><button class="tab on" id="tabCalls" onclick="show('calls')">My calls</button>
 <button class="tab" id="tabCode" onclick="show('code')">Open with code</button></div>
 
@@ -236,7 +236,7 @@ WALLET_HTML = """<!doctype html><html lang="en"><head><meta charset="utf-8">
     <button onclick="login()">Show my calls</button>
     <p id="loginErr" class="err"></p>
   </div>
-  <div class="card" id="callList" hidden><b>Calls with Investec</b>
+  <div class="card" id="callList" hidden><b>Calls with Lebone Private Bank</b>
     <p class="meta" style="margin:2px 0 6px">Live calls update automatically. Credentials issued on a call appear under it.</p>
     <div id="callRows"><p class="meta">No calls yet. Call the demo line to start one.</p></div></div>
   <div id="callDetail" hidden>
@@ -332,11 +332,11 @@ async function refreshCall(){
   $("callStatus").innerHTML=statusBadge(c.status);
   $("callMeta").textContent=`From ${c.caller} · call reference ${c.id.slice(0,8)}`;
   const box=$("turns"),atBottom=box.scrollHeight-box.scrollTop-box.clientHeight<40;
-  box.innerHTML=c.turns.map(t=>`<div class="bub ${t.role}">${esc(t.text)}<small>${t.role==="caller"?"You":"Investec assistant"} · ${clock(t.t)}</small></div>`).join("");
+  box.innerHTML=c.turns.map(t=>`<div class="bub ${t.role}">${esc(t.text)}<small>${t.role==="caller"?"You":"Lebone assistant"} · ${clock(t.t)}</small></div>`).join("");
   if(atBottom)box.scrollTop=box.scrollHeight;
   $("callCreds").innerHTML=c.credentials.length?c.credentials.map(v=>`<div class="vc">
      <div class="meta">Issued ${clock(v.t)} during this call · ${v.code_active?"code "+esc(v.code)+" active":"code expired, still yours here"}</div>
-     <b>${esc(v.title||"Investec financial claims")}</b><div>${v.labels.map(esc).join("<br>")}</div>
+     <b>${esc(v.title||"Lebone financial claims")}</b><div>${v.labels.map(esc).join("<br>")}</div>
      ${v.available&&v.ref?`<button onclick="openRef('${esc(v.ref)}')">Open &amp; share</button>`:'<div class="meta">Expired</div>'}</div>`).join("")
      :'<p class="meta">None issued on this call yet.</p>';
   schedule(c.status==="active"?2000:8000);
@@ -356,7 +356,7 @@ async function loadCred(url){
   $("iss").textContent=j.issuer;$("title").textContent=j.title;
   $("dates").textContent="Issued "+day(j.issued_at)+" · valid until "+day(j.valid_until)+(j.purpose?" · "+j.purpose:"");
   const o=$("origin");
-  if(j.call){o.hidden=false;o.innerHTML=`📞 Issued during your ${j.call.channel==="CHAT"?"chat":"call"} with Investec`
+  if(j.call){o.hidden=false;o.innerHTML=`📞 Issued during your ${j.call.channel==="CHAT"?"chat":"call"} with Lebone Private Bank`
      +(j.call.started_at?` on ${when(j.call.started_at)}`:"")+(j.call.caller?` · ${esc(j.call.caller)}`:"")
      +(SESSION?` · <a onclick="viewCall('${esc(j.call.id)}')" style="cursor:pointer">view call</a>`:"");}
   else{o.hidden=true;}
@@ -402,7 +402,7 @@ async function verify(){
   const j=await r.json();const o=document.getElementById("out");o.hidden=false;
   o.innerHTML=`<span class="badge ${j.valid?"ok":"bad"}">${j.valid?"VALID":"INVALID"}</span>`
    +(j.valid?"":` <span class="meta">${j.reason||""}</span>`)
-   +(j.demo?`<p class="banner" style="margin-top:12px">Demo credential from Investec sandbox (mock) data.</p>`:"")
+   +(j.demo?`<p class="banner" style="margin-top:12px">Demo credential from open-banking sandbox (mock) data.</p>`:"")
    +(j.issued_via?`<p class="meta">📞 Issued during a phone call (${j.issued_via})</p>`:"")
    +`<p class="meta">Issuer ${j.issuer||"?"} · expires ${fmt(j.expires_at)} · checked ${fmt(j.verified_at)}</p>`
    +(j.disclosed_claims||[]).map(c=>`<div class="claim"><span>${c.met?"✓":"✗"}</span><b>${label(c)}</b></div>`).join("")

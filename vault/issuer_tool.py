@@ -1,7 +1,7 @@
 """AgentCore Gateway Lambda target: issue a verifiable financial credential.
 
 Tool: issue_financial_credential(account_alias, claims=[{type, threshold?}], purpose?)
-Evaluates the requested predicates over Investec sandbox data in memory, signs an
+Evaluates the requested predicates over open-banking sandbox data in memory, signs an
 SD-JWT VC with the KMS issuer key, stores it under a short wallet code and returns
 that code for the voice agent to read out. Never raises; always returns a dict.
 """
@@ -67,10 +67,10 @@ def issue_financial_credential(account_alias="DEMO-1042", claims=None, purpose="
         "iat": now,
         "exp": now + VALIDITY_DAYS * 86400,
         "vct": f"https://{common.WALLET_HOST}/vct/financial-claims",
-        "title": "Investec financial claims",
+        "title": "Lebone financial claims",
         "purpose": (purpose or "")[:120],
         "demo": True,
-        "data_source": "Investec Open API sandbox (mock data, demo only)",
+        "data_source": "Open-banking sandbox (mock data, demo only)",
     }
     if call_id:
         payload["evidence"] = [{"type": "VoiceCallIssuance", "channel": "Amazon Connect",

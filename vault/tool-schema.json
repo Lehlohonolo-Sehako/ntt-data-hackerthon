@@ -1,7 +1,7 @@
 [
   {
     "name": "issue_financial_credential",
-    "description": "Issue a bank-attested verifiable credential (SD-JWT) proving financial claims about the caller's demo Investec account, without revealing amounts. Returns a wallet code to read out to the caller. Claim types: BALANCE (available balance >= threshold rand), INFLOW (average monthly inflow >= threshold rand), SALARY (at least threshold months with a credit >= R20,000), NO_OVERDRAFT.",
+    "description": "Issue a bank-attested verifiable credential (SD-JWT) proving financial claims about the caller's demo Lebone Private Bank account, without revealing amounts. Returns a wallet code to read out to the caller. Claim types: BALANCE (available balance >= threshold rand), INFLOW (average monthly inflow >= threshold rand), SALARY (at least threshold months with a credit >= R20,000), NO_OVERDRAFT.",
     "inputSchema": {
       "type": "object",
       "properties": {

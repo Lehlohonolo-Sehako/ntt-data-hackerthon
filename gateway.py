@@ -116,7 +116,7 @@ def flow_content(bot_alias_arn="${AgentBotAlias.Arn}", queue_arn="${EscalationQu
          "Transitions": {"NextAction": "agent"}},
         {"Identifier": "agent", "Type": "ConnectParticipantWithLexBot",
          "Parameters": {
-             "Text": "Welcome to Investec Private Banking. This is a demo line using sandbox "
+             "Text": "Welcome to Lebone Private Bank. This is a demo line using sandbox "
                      "data. How can I help you today?",
              "LexV2Bot": {"AliasArn": bot_alias_arn},
              # Call metadata for the wallet's live-call view (masked before storage).
@@ -144,7 +144,7 @@ def flow_content(bot_alias_arn="${AgentBotAlias.Arn}", queue_arn="${EscalationQu
              {"NextAction": "goodbye", "ErrorType": "QueueAtCapacity"},
              {"NextAction": "goodbye", "ErrorType": "NoMatchingError"}]}},
         {"Identifier": "goodbye", "Type": "MessageParticipant",
-         "Parameters": {"Text": "Thank you for calling Investec. Goodbye."},
+         "Parameters": {"Text": "Thank you for calling Lebone Private Bank. Goodbye."},
          "Transitions": {"NextAction": "end",
                          "Errors": [{"NextAction": "end", "ErrorType": "NoMatchingError"}]}},
         {"Identifier": "end", "Type": "DisconnectParticipant", "Parameters": {}, "Transitions": {}},
